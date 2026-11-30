@@ -118,17 +118,19 @@ class DeviceFeature(NavienBaseModel):
         )
     )
     recirc_sw_version: int = Field(
+        default=0,
         description=(
             "Recirculation module firmware version - "
             "controls recirculation pump operation and temperature loop"
-        )
+        ),
     )
     recirc_model_type_code: int = Field(
+        default=0,
         description=(
             "Recirculation module model identifier: Specifies the type and "
             "capabilities of the installed recirculation system. "
             "Device-specific numeric code (0 if recirculation not installed)"
-        )
+        ),
     )
     controller_serial_number: str = Field(
         description=(
