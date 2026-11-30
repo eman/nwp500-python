@@ -101,6 +101,8 @@ def _add_numeric_item(
     """
     if hasattr(device_status, field_name):
         value = getattr(device_status, field_name)
+        if value is None:
+            return
         unit = _get_unit_suffix(field_name, instance=device_status)
         formatted = f"{_format_number(value)}{unit}"
         items.append((category, label, formatted))
@@ -748,7 +750,7 @@ def build_device_info_rows(device_feature: Any) -> list[StatusRow]:
                 f"{device_dict['freeze_protection_temp_min']}{unit_suffix} - {device_dict['freeze_protection_temp_max']}{unit_suffix}",  # noqa: E501
             )
         )
-    if "recirc_temperature_min" in device_dict:
+    if device_dict.get("recirc_temperature_min") is not None:
         unit_suffix = (
             _get_unit_suffix(
                 "recirc_temperature_min", DeviceFeature, device_feature

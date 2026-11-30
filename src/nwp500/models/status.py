@@ -507,20 +507,17 @@ class DeviceStatus(NavienBaseModel):
         "Lowest tank setpoint allowed for heat pump operation",
         alias="heatMinOpTemperature",
     )
-    recirc_temp_setting_raw: int = temperature_field(
+    recirc_temp_setting_raw: int | None = temperature_field(
         "Recirculation temperature setting",
         alias="recircTempSetting",
-        default=0,
     )
-    recirc_temperature_raw: int = temperature_field(
+    recirc_temperature_raw: int | None = temperature_field(
         "Recirculation temperature",
         alias="recircTemperature",
-        default=0,
     )
-    recirc_faucet_temperature_raw: int = temperature_field(
+    recirc_faucet_temperature_raw: int | None = temperature_field(
         "Recirculation faucet temperature",
         alias="recircFaucetTemperature",
-        default=0,
     )
     current_inlet_temperature_raw: int = temperature_field(
         "Cold water inlet temperature",
@@ -800,21 +797,27 @@ class DeviceStatus(NavienBaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temp_setting(self) -> float:
+    def recirc_temp_setting(self) -> float | None:
+        if self.recirc_temp_setting_raw is None:
+            return None
         return HalfCelsius(self.recirc_temp_setting_raw).to_preferred(
             self._is_celsius()
         )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temperature(self) -> float:
+    def recirc_temperature(self) -> float | None:
+        if self.recirc_temperature_raw is None:
+            return None
         return HalfCelsius(self.recirc_temperature_raw).to_preferred(
             self._is_celsius()
         )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_faucet_temperature(self) -> float:
+    def recirc_faucet_temperature(self) -> float | None:
+        if self.recirc_faucet_temperature_raw is None:
+            return None
         return HalfCelsius(self.recirc_faucet_temperature_raw).to_preferred(
             self._is_celsius()
         )

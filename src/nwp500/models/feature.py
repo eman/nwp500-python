@@ -317,17 +317,15 @@ class DeviceFeature(NavienBaseModel):
         "Maximum freeze protection threshold - user-adjustable upper limit",
         alias="freezeProtectionTempMax",
     )
-    recirc_temperature_min_raw: int = temperature_field(
+    recirc_temperature_min_raw: int | None = temperature_field(
         "Minimum recirculation temperature setting - "
         "lower limit for recirculation loop temperature control",
         alias="recircTemperatureMin",
-        default=0,
     )
-    recirc_temperature_max_raw: int = temperature_field(
+    recirc_temperature_max_raw: int | None = temperature_field(
         "Maximum recirculation temperature setting - "
         "upper limit for recirculation loop temperature control",
         alias="recircTemperatureMax",
-        default=0,
     )
 
     def _is_celsius(self) -> bool:
@@ -370,14 +368,18 @@ class DeviceFeature(NavienBaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temperature_min(self) -> float:
+    def recirc_temperature_min(self) -> float | None:
+        if self.recirc_temperature_min_raw is None:
+            return None
         return HalfCelsius(self.recirc_temperature_min_raw).to_preferred(
             self._is_celsius()
         )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temperature_max(self) -> float:
+    def recirc_temperature_max(self) -> float | None:
+        if self.recirc_temperature_max_raw is None:
+            return None
         return HalfCelsius(self.recirc_temperature_max_raw).to_preferred(
             self._is_celsius()
         )

@@ -545,7 +545,7 @@ class TestWithoutRecirculationModule:
         "freezeProtectionTempMax": 20,
     }
 
-    def test_status_reads_missing_keys_as_zero(
+    def test_status_without_recirc_keys(
         self, device_status_dict: dict[str, Any]
     ) -> None:
         from nwp500.enums import RecirculationMode
@@ -566,18 +566,42 @@ class TestWithoutRecirculationModule:
         assert status.recirc_operation_busy is False
         assert status.recirc_reservation_use is None
         assert status.recirc_dhw_flow_rate_raw == 0
-        assert status.recirc_temp_setting_raw == 0
-        assert status.recirc_temperature_raw == 0
-        assert status.recirc_faucet_temperature_raw == 0
+        assert status.recirc_temp_setting is None
+        assert status.recirc_temperature is None
+        assert status.recirc_faucet_temperature is None
         status.model_dump()
 
-    def test_feature_reads_missing_keys_as_zero(self) -> None:
+    def test_feature_without_recirc_keys(self) -> None:
         from nwp500.models import DeviceFeature
 
         feature = DeviceFeature.model_validate(self.FEATURE)
 
         assert feature.recirc_sw_version == 0
         assert feature.recirc_model_type_code == 0
-        assert feature.recirc_temperature_min_raw == 0
-        assert feature.recirc_temperature_max_raw == 0
+        assert feature.recirc_temperature_min is None
+        assert feature.recirc_temperature_max is None
         feature.model_dump()
+
+    def test_cli_rows_leave_out_missing_temperatures(
+        self, device_status_dict: dict[str, Any]
+    ) -> None:
+        from nwp500.cli.presentation import (
+            build_device_info_rows,
+            build_device_status_rows,
+        )
+        from nwp500.models import DeviceFeature
+
+        status = DeviceStatus.model_validate(
+            {
+                k: v
+                for k, v in device_status_dict.items()
+                if not k.startswith("recirc")
+            }
+        )
+        feature = DeviceFeature.model_validate(self.FEATURE)
+
+        labels = {label for _, label, _ in build_device_status_rows(status)}
+        labels |= {label for _, label, _ in build_device_info_rows(feature)}
+
+        assert "Faucet Temp" not in labels
+        assert "Recirculation Temp Range" not in labels
