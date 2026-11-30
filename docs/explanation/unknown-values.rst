@@ -140,11 +140,11 @@ one, is ``pydantic.MISSING`` when its key is absent, and
    if status.recirc_temperature is not MISSING:
        ...
 
-The feature's ``recirculation_use`` and ``recirc_reservation_use``
-capability flags are separate: an absent flag is ``False``, meaning the
+Other fields either have a default, which an absent key takes, or are
+required, and a payload without a required field fails validation. The
+capability flags, the feature's ``recirculation_use`` and
+``recirc_reservation_use`` among them, default to ``False``, meaning the
 feature is not fitted.
-
-Any other field the device leaves out fails validation.
 
 
 Fields that may read 0
