@@ -42,12 +42,12 @@ Fixed
 
 - **Heaters without a recirculation module.** ``DeviceFeature`` and
   ``DeviceStatus`` failed to parse when the device left out the
-  ``recirc*`` keys, which a heater without the module does. A missing
-  key now reads the same as the device sending 0:
-  ``recirc_operation_mode`` is ``RecirculationMode.UNKNOWN``,
-  ``recirc_operation_busy`` is ``False``, ``recirc_reservation_use`` is
-  ``None`` and the other recirculation counters and codes are 0
-  (#430).
+  ``recirc*`` keys, which a heater without the module does. A field
+  whose key is absent, and any value computed from it, is now
+  ``pydantic.MISSING``, and ``model_dump()`` and ``model_dump_json()``
+  leave it out. The CLI shows no recirculation rows for such a heater.
+  The library now requires Pydantic 2.14 or later. See
+  :doc:`/explanation/unknown-values` (#430).
 - **MQTT documentation imports.** Five examples imported from the
   nonexistent ``nwp500.mqtt_utils``; they import from ``nwp500.mqtt``.
 
