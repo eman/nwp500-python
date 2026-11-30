@@ -510,14 +510,17 @@ class DeviceStatus(NavienBaseModel):
     recirc_temp_setting_raw: int = temperature_field(
         "Recirculation temperature setting",
         alias="recircTempSetting",
+        default=0,
     )
     recirc_temperature_raw: int = temperature_field(
         "Recirculation temperature",
         alias="recircTemperature",
+        default=0,
     )
     recirc_faucet_temperature_raw: int = temperature_field(
         "Recirculation faucet temperature",
         alias="recircFaucetTemperature",
+        default=0,
     )
     current_inlet_temperature_raw: int = temperature_field(
         "Cold water inlet temperature",

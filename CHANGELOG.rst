@@ -46,8 +46,8 @@ Fixed
   key now reads the same as the device sending 0:
   ``recirc_operation_mode`` is ``RecirculationMode.UNKNOWN``,
   ``recirc_operation_busy`` is ``False``, ``recirc_reservation_use`` is
-  ``None`` and the other recirculation counters and codes are 0
-  (#430).
+  ``None`` and the other recirculation fields, including the
+  recirculation temperatures and their limits, are 0 (#430).
 - **MQTT documentation imports.** Five examples imported from the
   nonexistent ``nwp500.mqtt_utils``; they import from ``nwp500.mqtt``.
 

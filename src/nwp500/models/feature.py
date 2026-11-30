@@ -321,11 +321,13 @@ class DeviceFeature(NavienBaseModel):
         "Minimum recirculation temperature setting - "
         "lower limit for recirculation loop temperature control",
         alias="recircTemperatureMin",
+        default=0,
     )
     recirc_temperature_max_raw: int = temperature_field(
         "Maximum recirculation temperature setting - "
         "upper limit for recirculation loop temperature control",
         alias="recircTemperatureMax",
+        default=0,
     )
 
     def _is_celsius(self) -> bool:

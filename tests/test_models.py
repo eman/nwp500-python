@@ -522,18 +522,7 @@ class TestDeviceFeatureWireAliases:
 
 
 class TestWithoutRecirculationModule:
-    """A heater without a recirculation module leaves these keys out."""
-
-    OMITTED_STATUS_KEYS: ClassVar[tuple[str, ...]] = (
-        "recircOperationMode",
-        "recircPumpOperationStatus",
-        "recircHotBtnReady",
-        "recircOperationReason",
-        "recircErrorStatus",
-        "recircOperationBusy",
-        "recircReservationUse",
-        "recircDhwFlowRate",
-    )
+    """A heater without a recirculation module leaves out the recirc* keys."""
 
     FEATURE: ClassVar[dict[str, int | str]] = {
         "temperatureType": 2,
@@ -554,8 +543,6 @@ class TestWithoutRecirculationModule:
         "dhwTemperatureMax": 131,
         "freezeProtectionTempMin": 12,
         "freezeProtectionTempMax": 20,
-        "recircTemperatureMin": 81,
-        "recircTemperatureMax": 120,
     }
 
     def test_status_reads_missing_keys_as_zero(
@@ -566,7 +553,7 @@ class TestWithoutRecirculationModule:
         payload = {
             k: v
             for k, v in device_status_dict.items()
-            if k not in self.OMITTED_STATUS_KEYS
+            if not k.startswith("recirc")
         }
 
         status = DeviceStatus.model_validate(payload)
@@ -579,6 +566,9 @@ class TestWithoutRecirculationModule:
         assert status.recirc_operation_busy is False
         assert status.recirc_reservation_use is None
         assert status.recirc_dhw_flow_rate_raw == 0
+        assert status.recirc_temp_setting_raw == 0
+        assert status.recirc_temperature_raw == 0
+        assert status.recirc_faucet_temperature_raw == 0
         status.model_dump()
 
     def test_feature_reads_missing_keys_as_zero(self) -> None:
@@ -588,4 +578,6 @@ class TestWithoutRecirculationModule:
 
         assert feature.recirc_sw_version == 0
         assert feature.recirc_model_type_code == 0
+        assert feature.recirc_temperature_min_raw == 0
+        assert feature.recirc_temperature_max_raw == 0
         feature.model_dump()
