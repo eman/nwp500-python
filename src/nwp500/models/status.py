@@ -284,17 +284,22 @@ class DeviceStatus(NavienBaseModel):
     )
     recirc_operation_mode: Annotated[
         RecirculationMode, BeforeValidator(enum_validator(RecirculationMode))
-    ] = Field(description="Recirculation operation mode")
+    ] = Field(
+        default=RecirculationMode.UNKNOWN,
+        description="Recirculation operation mode",
+    )
     recirc_pump_operation_status: int = Field(
-        description="Recirculation pump operation status"
+        default=0, description="Recirculation pump operation status"
     )
     recirc_hot_btn_ready: int = Field(
-        description="Recirculation HotButton ready status"
+        default=0, description="Recirculation HotButton ready status"
     )
     recirc_operation_reason: int = Field(
-        description="Recirculation operation reason"
+        default=0, description="Recirculation operation reason"
     )
-    recirc_error_status: int = Field(description="Recirculation error status")
+    recirc_error_status: int = Field(
+        default=0, description="Recirculation error status"
+    )
     current_inst_power: float = Field(
         description=(
             "Current instantaneous power consumption of the whole unit "
@@ -431,10 +436,10 @@ class DeviceStatus(NavienBaseModel):
         )
     )
     recirc_operation_busy: DeviceBool = Field(
-        description="Recirculation operation busy status"
+        default=False, description="Recirculation operation busy status"
     )
     recirc_reservation_use: DeviceTriState = Field(
-        description="Recirculation reservation usage status"
+        default=None, description="Recirculation reservation usage status"
     )
 
     # Raw temperature, flow, and volume fields
@@ -592,6 +597,7 @@ class DeviceStatus(NavienBaseModel):
         },
     )
     recirc_dhw_flow_rate_raw: int = Field(
+        default=0,
         alias="recircDhwFlowRate",
         description=(
             "Recirculation DHW flow rate (raw: 0.1 LPM in either unit system)"

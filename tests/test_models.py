@@ -519,3 +519,73 @@ class TestDeviceFeatureWireAliases:
         feature = DeviceFeature.model_validate(self.MINIMAL_FEATURE)
 
         assert feature.mixing_valve_use is False
+
+
+class TestWithoutRecirculationModule:
+    """A heater without a recirculation module leaves these keys out."""
+
+    OMITTED_STATUS_KEYS: ClassVar[tuple[str, ...]] = (
+        "recircOperationMode",
+        "recircPumpOperationStatus",
+        "recircHotBtnReady",
+        "recircOperationReason",
+        "recircErrorStatus",
+        "recircOperationBusy",
+        "recircReservationUse",
+        "recircDhwFlowRate",
+    )
+
+    FEATURE: ClassVar[dict[str, int | str]] = {
+        "temperatureType": 2,
+        "countryCode": 3,
+        "modelTypeCode": 513,
+        "controlTypeCode": 100,
+        "volumeCode": 1,
+        "controllerSwVersion": 1,
+        "panelSwVersion": 1,
+        "wifiSwVersion": 1,
+        "controllerSwCode": 1,
+        "panelSwCode": 1,
+        "wifiSwCode": 1,
+        "controllerSerialNumber": "ABC123",
+        "dhwTemperatureSettingUse": 2,
+        "tempFormulaType": 1,
+        "dhwTemperatureMin": 81,
+        "dhwTemperatureMax": 131,
+        "freezeProtectionTempMin": 12,
+        "freezeProtectionTempMax": 20,
+        "recircTemperatureMin": 81,
+        "recircTemperatureMax": 120,
+    }
+
+    def test_status_reads_missing_keys_as_zero(
+        self, device_status_dict: dict[str, Any]
+    ) -> None:
+        from nwp500.enums import RecirculationMode
+
+        payload = {
+            k: v
+            for k, v in device_status_dict.items()
+            if k not in self.OMITTED_STATUS_KEYS
+        }
+
+        status = DeviceStatus.model_validate(payload)
+
+        assert status.recirc_operation_mode is RecirculationMode.UNKNOWN
+        assert status.recirc_pump_operation_status == 0
+        assert status.recirc_hot_btn_ready == 0
+        assert status.recirc_operation_reason == 0
+        assert status.recirc_error_status == 0
+        assert status.recirc_operation_busy is False
+        assert status.recirc_reservation_use is None
+        assert status.recirc_dhw_flow_rate_raw == 0
+        status.model_dump()
+
+    def test_feature_reads_missing_keys_as_zero(self) -> None:
+        from nwp500.models import DeviceFeature
+
+        feature = DeviceFeature.model_validate(self.FEATURE)
+
+        assert feature.recirc_sw_version == 0
+        assert feature.recirc_model_type_code == 0
+        feature.model_dump()
