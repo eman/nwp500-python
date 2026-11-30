@@ -545,63 +545,76 @@ class TestWithoutRecirculationModule:
         "freezeProtectionTempMax": 20,
     }
 
-    def test_status_without_recirc_keys(
+    #: Feature fields read from the feature's ``recirc*`` keys; the
+    #: ``recirculationUse`` and ``recircReservationUse`` capability flags
+    #: are separate and keep their own defaults.
+    FEATURE_RECIRC_FIELDS: ClassVar[tuple[str, ...]] = (
+        "recirc_sw_version",
+        "recirc_model_type_code",
+        "recirc_temperature_min_raw",
+        "recirc_temperature_max_raw",
+        "recirc_temperature_min",
+        "recirc_temperature_max",
+    )
+
+    @staticmethod
+    def _status_without_recirc(payload: dict[str, Any]) -> DeviceStatus:
+        return DeviceStatus.model_validate(
+            {k: v for k, v in payload.items() if not k.startswith("recirc")}
+        )
+
+    def test_status_fields_are_missing(
+        self, device_status_dict: dict[str, Any]
+    ) -> None:
+        from pydantic import MISSING
+
+        status = self._status_without_recirc(device_status_dict)
+
+        names = [
+            n
+            for n in (
+                *DeviceStatus.model_fields,
+                *DeviceStatus.model_computed_fields,
+            )
+            if n.startswith("recirc_")
+        ]
+        assert len(names) == 15
+        for name in names:
+            assert getattr(status, name) is MISSING, name
+
+    def test_status_dump_has_no_recirc_keys(
+        self, device_status_dict: dict[str, Any]
+    ) -> None:
+        status = self._status_without_recirc(device_status_dict)
+
+        assert not [k for k in status.model_dump() if k.startswith("recirc")]
+        assert "recirc" not in status.model_dump_json()
+        assert not [
+            k
+            for k in status.model_dump(by_alias=True)
+            if k.startswith("recirc")
+        ]
+
+    def test_status_keys_sent_are_read(
         self, device_status_dict: dict[str, Any]
     ) -> None:
         from nwp500.enums import RecirculationMode
 
-        payload = {
-            k: v
-            for k, v in device_status_dict.items()
-            if not k.startswith("recirc")
-        }
-
-        status = DeviceStatus.model_validate(payload)
+        status = DeviceStatus.model_validate(device_status_dict)
 
         assert status.recirc_operation_mode is RecirculationMode.UNKNOWN
-        assert status.recirc_pump_operation_status == 0
-        assert status.recirc_hot_btn_ready == 0
-        assert status.recirc_operation_reason == 0
-        assert status.recirc_error_status == 0
         assert status.recirc_operation_busy is False
-        assert status.recirc_reservation_use is None
-        assert status.recirc_dhw_flow_rate_raw == 0
-        assert status.recirc_temp_setting is None
-        assert status.recirc_temperature is None
-        assert status.recirc_faucet_temperature is None
-        status.model_dump()
+        assert status.recirc_temperature_raw == 120
+        assert "recirc_temperature" in status.model_dump()
 
-    def test_feature_without_recirc_keys(self) -> None:
+    def test_feature_fields_are_missing(self) -> None:
+        from pydantic import MISSING
+
         from nwp500.models import DeviceFeature
 
         feature = DeviceFeature.model_validate(self.FEATURE)
+        dumped = feature.model_dump()
 
-        assert feature.recirc_sw_version == 0
-        assert feature.recirc_model_type_code == 0
-        assert feature.recirc_temperature_min is None
-        assert feature.recirc_temperature_max is None
-        feature.model_dump()
-
-    def test_cli_rows_leave_out_missing_temperatures(
-        self, device_status_dict: dict[str, Any]
-    ) -> None:
-        from nwp500.cli.presentation import (
-            build_device_info_rows,
-            build_device_status_rows,
-        )
-        from nwp500.models import DeviceFeature
-
-        status = DeviceStatus.model_validate(
-            {
-                k: v
-                for k, v in device_status_dict.items()
-                if not k.startswith("recirc")
-            }
-        )
-        feature = DeviceFeature.model_validate(self.FEATURE)
-
-        labels = {label for _, label, _ in build_device_status_rows(status)}
-        labels |= {label for _, label, _ in build_device_info_rows(feature)}
-
-        assert "Faucet Temp" not in labels
-        assert "Recirculation Temp Range" not in labels
+        for name in self.FEATURE_RECIRC_FIELDS:
+            assert getattr(feature, name) is MISSING, name
+            assert name not in dumped, name

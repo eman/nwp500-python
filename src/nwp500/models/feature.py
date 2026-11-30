@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BeforeValidator, Field, computed_field
+from pydantic import MISSING, BeforeValidator, Field, computed_field
 
 from .._base import NavienBaseModel
 from ..converters import device_bool_to_python, enum_validator
@@ -117,15 +117,15 @@ class DeviceFeature(NavienBaseModel):
             "for communication protocol version"
         )
     )
-    recirc_sw_version: int = Field(
-        default=0,
+    recirc_sw_version: int | MISSING = Field(
+        default=MISSING,
         description=(
             "Recirculation module firmware version - "
             "controls recirculation pump operation and temperature loop"
         ),
     )
-    recirc_model_type_code: int = Field(
-        default=0,
+    recirc_model_type_code: int | MISSING = Field(
+        default=MISSING,
         description=(
             "Recirculation module model identifier: Specifies the type and "
             "capabilities of the installed recirculation system. "
@@ -317,15 +317,17 @@ class DeviceFeature(NavienBaseModel):
         "Maximum freeze protection threshold - user-adjustable upper limit",
         alias="freezeProtectionTempMax",
     )
-    recirc_temperature_min_raw: int | None = temperature_field(
+    recirc_temperature_min_raw: int | MISSING = temperature_field(
         "Minimum recirculation temperature setting - "
         "lower limit for recirculation loop temperature control",
         alias="recircTemperatureMin",
+        default=MISSING,
     )
-    recirc_temperature_max_raw: int | None = temperature_field(
+    recirc_temperature_max_raw: int | MISSING = temperature_field(
         "Maximum recirculation temperature setting - "
         "upper limit for recirculation loop temperature control",
         alias="recircTemperatureMax",
+        default=MISSING,
     )
 
     def _is_celsius(self) -> bool:
@@ -368,18 +370,18 @@ class DeviceFeature(NavienBaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temperature_min(self) -> float | None:
-        if self.recirc_temperature_min_raw is None:
-            return None
+    def recirc_temperature_min(self) -> float | MISSING:
+        if self.recirc_temperature_min_raw is MISSING:
+            return MISSING
         return HalfCelsius(self.recirc_temperature_min_raw).to_preferred(
             self._is_celsius()
         )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temperature_max(self) -> float | None:
-        if self.recirc_temperature_max_raw is None:
-            return None
+    def recirc_temperature_max(self) -> float | MISSING:
+        if self.recirc_temperature_max_raw is MISSING:
+            return MISSING
         return HalfCelsius(self.recirc_temperature_max_raw).to_preferred(
             self._is_celsius()
         )

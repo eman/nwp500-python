@@ -15,6 +15,8 @@ from calendar import month_name
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import MISSING
+
 from nwp500 import DeviceFeature, DeviceStatus
 
 # A single labeled row within a titled section:
@@ -101,7 +103,7 @@ def _add_numeric_item(
     """
     if hasattr(device_status, field_name):
         value = getattr(device_status, field_name)
-        if value is None:
+        if value is MISSING:
             return
         unit = _get_unit_suffix(field_name, instance=device_status)
         formatted = f"{_format_number(value)}{unit}"
@@ -453,7 +455,7 @@ def build_device_status_rows(device_status: Any) -> list[StatusRow]:
     )
 
     # Recirculation
-    if hasattr(device_status, "recirc_operation_mode"):
+    if getattr(device_status, "recirc_operation_mode", MISSING) is not MISSING:
         all_items.append(
             (
                 "RECIRCULATION",
@@ -461,7 +463,10 @@ def build_device_status_rows(device_status: Any) -> list[StatusRow]:
                 device_status.recirc_operation_mode,
             )
         )
-    if hasattr(device_status, "recirc_pump_operation_status"):
+    if (
+        getattr(device_status, "recirc_pump_operation_status", MISSING)
+        is not MISSING
+    ):
         all_items.append(
             (
                 "RECIRCULATION",
@@ -684,10 +689,7 @@ def build_device_info_rows(device_feature: Any) -> list[StatusRow]:
         all_items.append(
             ("FIRMWARE VERSIONS", "WiFi Code", device_dict["wifi_sw_code"])
         )
-    if (
-        hasattr(device_feature, "recirc_sw_version")
-        and device_dict["recirc_sw_version"] > 0
-    ):
+    if device_dict.get("recirc_sw_version", 0) > 0:
         all_items.append(
             (
                 "FIRMWARE VERSIONS",
@@ -750,7 +752,10 @@ def build_device_info_rows(device_feature: Any) -> list[StatusRow]:
                 f"{device_dict['freeze_protection_temp_min']}{unit_suffix} - {device_dict['freeze_protection_temp_max']}{unit_suffix}",  # noqa: E501
             )
         )
-    if device_dict.get("recirc_temperature_min") is not None:
+    if (
+        "recirc_temperature_min" in device_dict
+        and "recirc_temperature_max" in device_dict
+    ):
         unit_suffix = (
             _get_unit_suffix(
                 "recirc_temperature_min", DeviceFeature, device_feature

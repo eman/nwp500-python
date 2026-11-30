@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BeforeValidator, Field, computed_field
+from pydantic import MISSING, BeforeValidator, Field, computed_field
 
 from .._base import NavienBaseModel
 from ..converters import (
@@ -282,23 +282,24 @@ class DeviceStatus(NavienBaseModel):
             "device_class": "energy",
         },
     )
-    recirc_operation_mode: Annotated[
-        RecirculationMode, BeforeValidator(enum_validator(RecirculationMode))
-    ] = Field(
-        default=RecirculationMode.UNKNOWN,
-        description="Recirculation operation mode",
+    recirc_operation_mode: (
+        Annotated[
+            RecirculationMode,
+            BeforeValidator(enum_validator(RecirculationMode)),
+        ]
+        | MISSING
+    ) = Field(default=MISSING, description="Recirculation operation mode")
+    recirc_pump_operation_status: int | MISSING = Field(
+        default=MISSING, description="Recirculation pump operation status"
     )
-    recirc_pump_operation_status: int = Field(
-        default=0, description="Recirculation pump operation status"
+    recirc_hot_btn_ready: int | MISSING = Field(
+        default=MISSING, description="Recirculation HotButton ready status"
     )
-    recirc_hot_btn_ready: int = Field(
-        default=0, description="Recirculation HotButton ready status"
+    recirc_operation_reason: int | MISSING = Field(
+        default=MISSING, description="Recirculation operation reason"
     )
-    recirc_operation_reason: int = Field(
-        default=0, description="Recirculation operation reason"
-    )
-    recirc_error_status: int = Field(
-        default=0, description="Recirculation error status"
+    recirc_error_status: int | MISSING = Field(
+        default=MISSING, description="Recirculation error status"
     )
     current_inst_power: float = Field(
         description=(
@@ -435,11 +436,11 @@ class DeviceStatus(NavienBaseModel):
             "Triggers alerts based on operating hours. Default: On"
         )
     )
-    recirc_operation_busy: DeviceBool = Field(
-        default=False, description="Recirculation operation busy status"
+    recirc_operation_busy: DeviceBool | MISSING = Field(
+        default=MISSING, description="Recirculation operation busy status"
     )
-    recirc_reservation_use: DeviceTriState = Field(
-        default=None, description="Recirculation reservation usage status"
+    recirc_reservation_use: DeviceTriState | MISSING = Field(
+        default=MISSING, description="Recirculation reservation usage status"
     )
 
     # Raw temperature, flow, and volume fields
@@ -507,17 +508,20 @@ class DeviceStatus(NavienBaseModel):
         "Lowest tank setpoint allowed for heat pump operation",
         alias="heatMinOpTemperature",
     )
-    recirc_temp_setting_raw: int | None = temperature_field(
+    recirc_temp_setting_raw: int | MISSING = temperature_field(
         "Recirculation temperature setting",
         alias="recircTempSetting",
+        default=MISSING,
     )
-    recirc_temperature_raw: int | None = temperature_field(
+    recirc_temperature_raw: int | MISSING = temperature_field(
         "Recirculation temperature",
         alias="recircTemperature",
+        default=MISSING,
     )
-    recirc_faucet_temperature_raw: int | None = temperature_field(
+    recirc_faucet_temperature_raw: int | MISSING = temperature_field(
         "Recirculation faucet temperature",
         alias="recircFaucetTemperature",
+        default=MISSING,
     )
     current_inlet_temperature_raw: int = temperature_field(
         "Cold water inlet temperature",
@@ -596,8 +600,8 @@ class DeviceStatus(NavienBaseModel):
             "device_class": "temperature",
         },
     )
-    recirc_dhw_flow_rate_raw: int = Field(
-        default=0,
+    recirc_dhw_flow_rate_raw: int | MISSING = Field(
+        default=MISSING,
         alias="recircDhwFlowRate",
         description=(
             "Recirculation DHW flow rate (raw: 0.1 LPM in either unit system)"
@@ -797,27 +801,27 @@ class DeviceStatus(NavienBaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temp_setting(self) -> float | None:
-        if self.recirc_temp_setting_raw is None:
-            return None
+    def recirc_temp_setting(self) -> float | MISSING:
+        if self.recirc_temp_setting_raw is MISSING:
+            return MISSING
         return HalfCelsius(self.recirc_temp_setting_raw).to_preferred(
             self._is_celsius()
         )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_temperature(self) -> float | None:
-        if self.recirc_temperature_raw is None:
-            return None
+    def recirc_temperature(self) -> float | MISSING:
+        if self.recirc_temperature_raw is MISSING:
+            return MISSING
         return HalfCelsius(self.recirc_temperature_raw).to_preferred(
             self._is_celsius()
         )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_faucet_temperature(self) -> float | None:
-        if self.recirc_faucet_temperature_raw is None:
-            return None
+    def recirc_faucet_temperature(self) -> float | MISSING:
+        if self.recirc_faucet_temperature_raw is MISSING:
+            return MISSING
         return HalfCelsius(self.recirc_faucet_temperature_raw).to_preferred(
             self._is_celsius()
         )
@@ -895,7 +899,9 @@ class DeviceStatus(NavienBaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def recirc_dhw_flow_rate(self) -> float:
+    def recirc_dhw_flow_rate(self) -> float | MISSING:
+        if self.recirc_dhw_flow_rate_raw is MISSING:
+            return MISSING
         lpm = self.recirc_dhw_flow_rate_raw / 10.0
         if self._is_celsius():
             return lpm

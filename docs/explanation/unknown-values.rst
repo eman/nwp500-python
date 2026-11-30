@@ -127,9 +127,24 @@ temperature field to ``None``.
 Absent fields
 =============
 
-The protocol has no marker for "not reported". Where a field is absent
-from the payload, that shows through Pydantic's own missing-field
-handling, not through any sentinel.
+The protocol has no marker for "not reported", but a heater without a
+recirculation module leaves the ``recirc*`` keys out of its status and
+feature payloads. Each of those fields, and each value computed from
+one, is ``pydantic.MISSING`` when its key is absent, and
+``model_dump()`` and ``model_dump_json()`` leave it out:
+
+.. code:: python
+
+   from pydantic import MISSING
+
+   if status.recirc_temperature is not MISSING:
+       ...
+
+The feature's ``recirculation_use`` and ``recirc_reservation_use``
+capability flags are separate: an absent flag is ``False``, meaning the
+feature is not fitted.
+
+Any other field the device leaves out fails validation.
 
 
 Fields that may read 0
