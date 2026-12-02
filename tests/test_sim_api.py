@@ -1345,9 +1345,7 @@ class TestAPowerOffPartwayThrough:
             params,
         )
         # The run under way stops there; no element is started.
-        assert [(h.source, h.end) for h in got.heating] == [
-            ("compressor", at_)
-        ]
+        assert [(h.source, h.end) for h in got.heating] == [("compressor", at_)]
         assert got.end_settings is not None and got.end_settings.mode == 6
 
     def test_its_entry_setpoint_is_not_checked(
