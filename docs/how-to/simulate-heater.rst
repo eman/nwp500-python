@@ -1672,10 +1672,12 @@ The tank, what was heating and the settings are the last status at or
 before ``at``. When the compressor last stopped and when the tank last
 heated come from the record's edges. Every setpoint or mode change
 over the span is a write, except the heater's own drop to Heat Pump as
-a TOU window opens. The TOU switch's changes are kept too. A change into
-Power Off (or Standby) powers the heater off at its instant. A change
-into Vacation, or one out of Power Off made directly rather than by an
-entry, cannot be simulated: it is left out and named in ``r.reasons``. The record holds no schedule, so give the
+a TOU window opens. The TOU switch's changes are kept too. A change
+into Power Off (or Standby) powers the heater off at its instant, and
+an entry in ``schedules`` firing after it turns the heater on. A change
+into Vacation cannot be simulated, and neither can turning the heater
+on directly: such a change is left out and named in ``r.reasons``,
+the Power Off before a direct power-on with it. The record holds no schedule, so give the
 heater's own, read with this library. With ``air``, the air is the
 recorded readings as 10-minute means from 6 hours before ``at``, and
 ``humidity=``

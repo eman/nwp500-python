@@ -23,8 +23,10 @@ Added
   more; Vacation writes, and entry ids other than 1-5, still are.
 - **Replays power the heater off.** ``sim_adapters.replay`` now keeps a
   recorded change into Power Off as a write, so the walk powers off
-  there. A change into Vacation, or one out of Power Off made directly,
-  is still left out (``recorded_write_not_modelled``).
+  there, and a reservation entry from ``schedules`` firing after it
+  turns the heater on. A Power Off the heater was turned on from
+  directly, with no entry firing, is left out with its power-on, as a
+  change into Vacation is (``recorded_write_not_modelled``).
 
 Changed
 -------
@@ -44,8 +46,14 @@ Fixed
 
 - **A replay through Standby no longer fails.** A status reporting
   Standby (0) partway through a replay made a write the scenario
-  refused. Standby now reads as Power Off there, as it already did at
-  the replay's start.
+  refused. ``sim_adapters.record`` now reads Standby as Power Off, as
+  the replay's start already did, so ``sa.observe`` names those
+  intervals ``power_off`` too.
+- **A replay keeps the first change of an old setting.** With readings
+  from more than 30 days before ``at``, a setpoint or mode unchanged
+  since then was not found, and the first change in the span was
+  dropped with no reason given. A replay now judges each change against
+  the last value in its readings, however old.
 
 Version 9.14.1 (2026-11-30)
 ===========================

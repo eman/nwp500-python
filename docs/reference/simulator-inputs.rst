@@ -1318,9 +1318,9 @@ The ones about inputs and parameters:
        physics had no path to stretch onto it (its integration failed
        or was truncated, or the model clamped the duration).
    * - ``recorded_write_not_modelled``
-     - A recorded change into Vacation, or out of Power Off, was left
-       out of a replay. A change into Power Off is replayed: the heater
-       powers off at it.
+     - A recorded change into Vacation was left out of a replay, or a
+       Power Off and the direct power-on after it (no entry fired in
+       between). Any other change into Power Off is replayed.
    * - ``heat_pump_unavailable``
      - The heat pump was outside its operating range
        (``controller.hp_air_range_f``, ``hp_water_range_f``) in the
