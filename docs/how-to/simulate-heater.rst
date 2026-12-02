@@ -610,12 +610,12 @@ entry as ``build_reservation_entry`` builds one for the device
 A heater already in Vacation or Power Off starts no heating. A write
 into Vacation is not modelled: it is left out, and ``reasons`` says so
 (``write_mode_not_modelled``), as does an entry with a mode id other
-than 1-5 (``reservation_mode_not_modelled``). A Power Off write or
-entry powers the heater off at its instant: what runs stops (``stop``
+than 1-5 (``reservation_mode_not_modelled``). A Power Off write or entry
+powers the heater off at its instant: what runs stops (``stop``
 ``power``), the heater keeps its own setpoint, and the tank coasts until
 an entry or a direct mode write turns it on
-(:doc:`/reference/simulator-inputs`, "Power Off entries"). ``input_wh`` is None when an interval's energy could not be
-priced.
+(:doc:`/reference/simulator-inputs`, "Power Off entries"). ``input_wh``
+is None when an interval's energy could not be priced.
 
 Reservation entries can be given as the device holds them. Pass the
 list read with ``request_reservations`` (``schedule.reservation``), or
@@ -1670,18 +1670,17 @@ instant from the record:
 
 The tank, what was heating and the settings are the last status at or
 before ``at``. When the compressor last stopped and when the tank last
-heated come from the record's edges. Every setpoint or mode change
-over the span is a write, except the heater's own drop to Heat Pump as
-a TOU window opens. The TOU switch's changes are kept too. A change
-into Power Off (or Standby) powers the heater off at its instant, and a
-change out of it turns the heater on. A change into Vacation cannot be
-simulated: it is left out and named in ``r.reasons``. The record holds no schedule, so give the
-heater's own, read with this library. With ``air``, the air is the
-recorded readings as 10-minute means from 6 hours before ``at``, and
-``humidity=``
-goes with it. Without it, the heater's own reading at ``at`` holds,
-while the compressor is idle that reads the cabinet, and 6.2 degF is
-taken off it. ``environment=`` replaces either.
+heated come from the record's edges. Every setpoint or mode change over
+the span is a write, except the heater's own drop to Heat Pump as a TOU
+window opens. The TOU switch's changes are kept too. A change into Power
+Off (or Standby) powers the heater off at its instant, and a change out
+of it turns the heater on. A change into Vacation cannot be simulated:
+it is left out and named in ``r.reasons``. The record holds no schedule,
+so give the heater's own, read with this library. With ``air``, the air
+is the recorded readings as 10-minute means from 6 hours before ``at``,
+and ``humidity=`` goes with it. Without it, the heater's own reading at
+``at`` holds, while the compressor is idle that reads the cabinet, and
+6.2 degF is taken off it. ``environment=`` replaces either.
 
 
 Compare with the recorded day

@@ -12,16 +12,17 @@ Added
   entry in Power Off (``ReservationMode`` 5) or a write of Power Off
   (``Write(mode=6)``) powers the heater off at its minute, as the heater
   tested did: a running compressor or element stops (``stop`` is
-  ``power``), the restart lockout counting from there; a start due then
-  is dropped, and a mode write held in a window is withdrawn; the heater
-  keeps its own setpoint; the tank coasts at the standby rate through
-  its draws, and a TOU window opening meanwhile drops no mode. The next
-  entry, or a direct write of another mode, turns it on, judged as a
-  mode write out of Power Off, which started afresh in 38 of 39 recorded
-  writes (``powered_on_by_entry``, ``powered_on_by_write``). Inside a
-  TOU window it is taken at its minute too, and ``reasons`` says
-  ``power_off_in_window_unobserved``. A walk left powered off ends in
-  Power Off and goes on from there through ``end_state``. Neither is
+  ``power``), the restart lockout counting from there; a start at that
+  instant does not run, and a mode write held in a window is withdrawn.
+  At one instant a Power Off wins over another mode written with it. The
+  heater keeps its own setpoint; the tank coasts at the standby rate
+  through its draws, and a TOU window opening meanwhile drops no mode.
+  The next entry, or a direct write of another mode, turns it on, judged
+  as a mode write out of Power Off, which started afresh in 38 of 39
+  recorded writes (``powered_on_by_entry``, ``powered_on_by_write``).
+  Inside a TOU window it is taken at its minute too, and ``reasons``
+  says ``power_off_in_window_unobserved``. A walk left powered off ends
+  in Power Off and goes on from there through ``end_state``. Neither is
   ``write_mode_not_modelled`` or ``reservation_mode_not_modelled`` any
   more; Vacation writes, and entry ids other than 1-5, still are. A
   Power Off entry's setpoint is not range-checked, since it is not

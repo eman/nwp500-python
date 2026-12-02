@@ -1638,8 +1638,8 @@ def _raw_writes(s: _Step, ev: RawWrites) -> None:
     device's own order at one instant is unmeasured (no mode and
     setpoint write on the record share an instant; the three pairs
     17-67 ms apart come in either order). A Power Off among the modes
-    takes at once (``_power_off``), and on a heater powered off another
-    mode turns it on (``_mode_write``)."""
+    comes last, so the heater ends the instant off (``_power_off``); on
+    a heater powered off another mode turns it on (``_mode_write``)."""
     # A mode the writes change at once decides, as does one turning a
     # powered-off heater on; a held one does not.
     off = powered_off(s.state, s.settings)
@@ -1661,15 +1661,16 @@ def _raw_writes(s: _Step, ev: RawWrites) -> None:
                     )
                 )
             )
-    for w in ev.writes:
-        if w.mode is not None:
-            s.act(
-                Then(
-                    ModeWrite(
-                        at=s.at, mode=w.mode, owner="raw", serves=w.serves
-                    )
-                )
-            )
+    # A Power Off last: at one instant it wins, whatever the order.
+    modes = sorted(
+        (w for w in ev.writes if w.mode is not None),
+        key=lambda w: w.mode == POWER_OFF,
+    )
+    for w in modes:
+        assert w.mode is not None
+        s.act(
+            Then(ModeWrite(at=s.at, mode=w.mode, owner="raw", serves=w.serves))
+        )
 
 
 def _setpoint_write(s: _Step, ev: SetpointWrite) -> None:

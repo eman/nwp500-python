@@ -1423,6 +1423,9 @@ class _Engine:
         )
         if at_target:
             self.reached.append((at, cycle.setpoint_f))
+        if stop == "power" and interval.start.at == at:
+            # Started at the Power Off's instant: it never ran.
+            self._forget(interval)
         self.cycle = None
         self.pending = None
 
@@ -1651,12 +1654,21 @@ class _Engine:
         assert el is not None
         el.off = off
 
+    def _forget(self, interval: HeatingInterval) -> None:
+        """Take ``interval`` itself out of ``heating``."""
+        n = next(i for i, h in enumerate(self.heating) if h is interval)
+        del self.heating[n]
+
     def _stop_element(self, at: datetime, stop: StopReason) -> None:
         """An element stops (``controller.StopElement``). Its heat still
         on its way reaches the water over its dead time."""
         el = self.element
         assert el is not None
         self.element = None
+        if stop == "power" and el.interval.start.at == at:
+            # Started at the Power Off's instant: it never ran.
+            self._forget(el.interval)
+            return
         if self._lag(el.zone) > timedelta(0):
             self.cooling.append(
                 ElementRun(zone=el.zone, on_at=el.on_at, off_at=at)

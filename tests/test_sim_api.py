@@ -1323,6 +1323,33 @@ class TestAPowerOffPartwayThrough:
         assert got.heating == []
         assert got.end_settings is not None and got.end_settings.mode == 6
 
+    @pytest.mark.parametrize("first", [2, 6])
+    def test_a_start_made_at_its_instant_does_not_run(
+        self, params: HeaterParams, first: int
+    ) -> None:
+        """Electric and Power Off written at one instant, in either
+        order: the Power Off wins, and the element Electric would start
+        there does not run."""
+        at_ = at(0.5)
+        modes = (first, 8 - first)
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=2),
+                state=HeaterState(
+                    upper_f=125.0, lower_f=100.0, compressor_running=True
+                ),
+                commands=Commands(
+                    writes=tuple(Write(at=at_, mode=m) for m in modes)
+                ),
+            ),
+            params,
+        )
+        # The run under way stops there; no element is started.
+        assert [(h.source, h.end) for h in got.heating] == [
+            ("compressor", at_)
+        ]
+        assert got.end_settings is not None and got.end_settings.mode == 6
+
     def test_its_entry_setpoint_is_not_checked(
         self, params: HeaterParams
     ) -> None:

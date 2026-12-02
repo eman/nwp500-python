@@ -377,22 +377,22 @@ out, with ``reservation_mode_not_modelled`` in ``reasons``.
 minute, and the heater keeps its own setpoint, not the entry's: on the
 heater tested it did both, and the next entry turned it on again. The
 walk does the same. A compressor or element running then stops (its
-``stop`` is ``power``), the restart lockout counting from there; the tank
-coasts on, losing heat at the standby rate and taking its draws, and
-nothing starts until an entry or a direct mode write turns the heater
-on, which is judged as a mode write out of Power Off
+``stop`` is ``power``), the restart lockout counting from there; the
+tank coasts on, losing heat at the standby rate and taking its draws,
+and nothing starts until an entry or a direct mode write turns the
+heater on, which is judged as a mode write out of Power Off
 (``powered_on_by_entry``, ``powered_on_by_write``): out of Power Off the
 heater started afresh in 38 of 39 recorded writes. While it is off, a
-TOU window's opening drops no mode, and a mode write held in a window
-is withdrawn. A start due at the Power Off's instant does not run. The entry is in
-``writes`` with ``mode`` ``power_off`` and no setpoint, and in
+TOU window's opening drops no mode, and a mode write held in a window is
+withdrawn. A start at the Power Off's instant does not run. The entry is
+in ``writes`` with ``mode`` ``power_off`` and no setpoint, and in
 ``mode_writes``; the points while it is off have ``heating_disabled``.
 Inside a TOU window it is taken at its minute too, where an entry's mode
 is held to the window's close: that has not been seen, and ``reasons``
 says ``power_off_in_window_unobserved``, as it does for a window that
 opens while the heater is off in an element mode. In Vacation it is
-skipped, as every entry is; on a heater powered off already it fires,
-is recorded as taken, and changes nothing.
+skipped, as every entry is; on a heater powered off already it fires, is
+recorded as taken, and changes nothing.
 
 A ``TouPeriod`` is one price period: ``season`` and ``week`` masks,
 ``start_hour``:``start_minute`` to ``end_hour``:``end_minute`` (the end
