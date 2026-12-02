@@ -182,13 +182,18 @@ def heater_state(status: DeviceStatus) -> HeaterState:
     )
 
 
-def settings(status: DeviceStatus) -> Settings:
-    """The setpoint, the operation mode, the lower zone's start and stop
-    thresholds, and the upper zone's start threshold. Standby (0), a
-    status-only mode, is Power Off: the heater is off in either."""
-    mode = int(status.dhw_operation_setting)
+def _mode(status: DeviceStatus) -> int:
+    """The operation mode a status reports, Standby (0), a status-only
+    mode, read as Power Off: the heater is off in either."""
     if status.dhw_operation_setting == DhwOperationSetting.STANDBY:
-        mode = POWER_OFF
+        return POWER_OFF
+    return int(status.dhw_operation_setting)
+
+
+def settings(status: DeviceStatus) -> Settings:
+    """The setpoint, the operation mode (``_mode``), the lower zone's
+    start and stop thresholds, and the upper zone's start threshold."""
+    mode = _mode(status)
     return Settings(
         setpoint_f=_from_device(
             HalfCelsius(status.dhw_temperature_setting_raw)
@@ -1039,8 +1044,7 @@ STATUS_LOOKBACK = timedelta(days=7)
 class Replay:
     """A past scenario built from what the heater reported, and what
     could not be put in it (``recorded_write_not_modelled``: a write
-    into Vacation or Power Off, for which the simulator holds no
-    rule)."""
+    into Vacation, for which the simulator holds no rule)."""
 
     scenario: Scenario
     reasons: tuple[str, ...]
@@ -1070,7 +1074,8 @@ def record(readings: Iterable[tuple[datetime, DeviceStatus]]) -> Record:
     """A heater's record (``sim.record.Record``) from the statuses it
     reported and when: each signal's value at each status, kept only
     where it changed. A value then holds until its next row, as the
-    record's readers take it."""
+    record's readers take it. The mode reads Standby as Power Off
+    (``_mode``)."""
     rows = sorted(
         ((t.astimezone(UTC), s) for t, s in readings), key=lambda r: r[0]
     )
@@ -1093,7 +1098,7 @@ def record(readings: Iterable[tuple[datetime, DeviceStatus]]) -> Record:
         upper_element=changes(lambda s: on(s.heat_upper_use)),
         lower_element=changes(lambda s: on(s.heat_lower_use)),
         power_w=changes(lambda s: float(s.current_inst_power)),
-        mode=changes(lambda s: float(int(s.dhw_operation_setting))),
+        mode=changes(lambda s: float(_mode(s))),
         setpoint_f=changes(
             lambda s: _from_device(HalfCelsius(s.dhw_temperature_setting_raw))
         ),
@@ -1217,7 +1222,10 @@ def replay(
     - with ``writes``, every recorded change of the setpoint or the mode
       over the span as a write, but the heater's own drop to Heat Pump
       at a window's opening (within ``sim.record.DROP_WITHIN`` of TOU
-      switching on or its upper threshold rising).
+      switching on or its upper threshold rising). A change to Power
+      Off (or Standby) powers the walk's heater off, and a change out of
+      it turns the heater on. A change into Vacation is left out
+      (``recorded_write_not_modelled``).
 
     ``schedules`` brings the TOU periods and reservations (the
     heater's own, read with this library: the record has none); its
@@ -1262,17 +1270,17 @@ def replay(
     reasons: list[str] = []
     recorded: list[Write] = []
     if writes:
-        for w in rec.writes(at, until):
+        # Every reading is known: a setting holds from its last change
+        # however long ago.
+        for w in rec.writes(at, until, lookback=at - rows[0][0]):
             if w.dropped:
                 continue
+            if w.mode == VACATION:
+                # No rule for what a write into Vacation does.
+                reasons.append("recorded_write_not_modelled")
+                continue
             if w.mode is not None:
-                if w.mode in (VACATION, POWER_OFF):
-                    # No rule for what a write into or out of them does:
-                    # the whole write is left out, its setpoint too.
-                    reasons.append("recorded_write_not_modelled")
-                    continue
-                else:
-                    recorded.append(Write(at=w.at, mode=w.mode))
+                recorded.append(Write(at=w.at, mode=w.mode))
             if w.setpoint_f is not None:
                 recorded.append(Write(at=w.at, setpoint_f=w.setpoint_f))
     scenario = Scenario(

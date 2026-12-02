@@ -1,6 +1,7 @@
 """How near a walk came to the heat pump's start triggers
 (``nwp500.sim.margins``)."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -18,6 +19,7 @@ from nwp500.sim import (
 )
 from nwp500.sim.engine import PathPoint
 from nwp500.sim.margins import StartMargin, start_margins
+from nwp500.sim.params import ControllerParams
 from nwp500.sim.physics.element import HeaterMode
 from nwp500.sim.tou_triggers import UPPER_DEFICIT_F
 
@@ -68,15 +70,28 @@ def test_each_coast_its_nearest_approach_to_the_lower_trigger() -> None:
     assert second.margin_f == pytest.approx(130.0 - 104.9)
 
 
-def test_the_lower_trigger_held_while_the_upper_zone_is_at_the_setpoint() -> (
-    None
-):
-    # Heat Pump holds it; the point at the setpoint does not count.
-    points = [_p(0, SETPOINT, 100.0), _p(10, 138.0, 108.0)]
+def test_the_lower_trigger_held_while_the_upper_zone_is_well_above() -> None:
+    # Heat Pump holds it with the upper zone the hold's margin or more
+    # above the setpoint: that point does not count.
+    margin = ControllerParams().lower_hold_margin_f
+    hot = SETPOINT + margin
+    points = [_p(0, hot, 100.0), _p(10, 138.0, 108.0)]
     (m,) = start_margins(points, 104.9)
     assert m.margin_f == pytest.approx(108.0 - 104.9)
+    # Nearer the setpoint than the margin (a start at +6.3 °F,
+    # 2026-12-02), it does not.
+    near = [_p(0, SETPOINT + 6.3, 100.0), _p(10, 138.0, 108.0)]
+    (m,) = start_margins(near, 104.9)
+    assert m.margin_f == pytest.approx(100.0 - 104.9)
+    # The walk's own parameters' margin is the one read.
+    wide = replace(
+        default_params(),
+        controller=ControllerParams(lower_hold_margin_f=margin + 1.0),
+    )
+    (m,) = start_margins(points, 104.9, params=wide)
+    assert m.margin_f == pytest.approx(100.0 - 104.9)
     # High Demand does not hold it.
-    held = [_p(0, SETPOINT, 100.0, mode="high_demand")]
+    held = [_p(0, hot, 100.0, mode="high_demand")]
     (m,) = start_margins(held, 104.9)
     assert m.margin_f == pytest.approx(100.0 - 104.9)
 
@@ -109,9 +124,9 @@ def test_the_lower_trigger_no_nearer_than_the_setpoint() -> None:
 
 def test_energy_saver_a_draw_releases_the_held_lower_trigger() -> None:
     points = [
-        _p(0, SETPOINT + 5.0, 110.0, mode="energy_saver"),
-        _p(10, SETPOINT + 4.0, 96.0, mode="energy_saver"),
-        _p(20, SETPOINT + 3.0, 95.0, mode="energy_saver"),
+        _p(0, SETPOINT + 15.0, 110.0, mode="energy_saver"),
+        _p(10, SETPOINT + 14.0, 96.0, mode="energy_saver"),
+        _p(20, SETPOINT + 13.0, 95.0, mode="energy_saver"),
     ]
     assert start_margins(points, 104.9) == ()
     drew = (Draw(at=T0 + timedelta(minutes=5), gallons=8.0),)
@@ -121,13 +136,14 @@ def test_energy_saver_a_draw_releases_the_held_lower_trigger() -> None:
 
 
 def test_energy_saver_released_only_by_a_drop() -> None:
-    # A draw that leaves the lower zone where it was does not release
-    # the hold; a circulation run that takes it down does.
+    # Held, the upper zone 13-15 °F above the setpoint (2026-09-21's
+    # 11-19): a draw that leaves the lower zone where it was does not
+    # release the hold; a circulation run that takes it down does.
     es: HeaterMode = "energy_saver"
     points = [
-        _p(0, SETPOINT + 5.0, 98.0, mode=es),
-        _p(10, SETPOINT + 4.0, 98.0, mode=es),
-        _p(20, SETPOINT + 3.0, 96.0, mode=es),
+        _p(0, SETPOINT + 15.0, 98.0, mode=es),
+        _p(10, SETPOINT + 14.0, 98.0, mode=es),
+        _p(20, SETPOINT + 13.0, 96.0, mode=es),
     ]
     flat = Loads(draws=(Draw(at=T0 + timedelta(minutes=5), gallons=0.5),))
     assert start_margins(points, 104.9, loads=flat) == ()
@@ -146,8 +162,8 @@ def test_energy_saver_circulation_as_the_walk_takes_it() -> None:
     # and releases nothing.
     es: HeaterMode = "energy_saver"
     points = [
-        _p(0, SETPOINT + 5.0, 98.0, mode=es),
-        _p(5, SETPOINT + 4.0, 97.0, mode=es),
+        _p(0, SETPOINT + 15.0, 98.0, mode=es),
+        _p(5, SETPOINT + 14.0, 97.0, mode=es),
     ]
     runs = (
         CirculationRun(start=T0 - timedelta(minutes=6), end=T0),

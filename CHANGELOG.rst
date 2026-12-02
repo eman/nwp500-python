@@ -5,6 +5,63 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **The simulator walks a Power Off partway through.** A reservation
+  entry in Power Off (``ReservationMode`` 5) or a write of Power Off
+  (``Write(mode=6)``) powers the heater off at its minute, as the heater
+  tested did: a running compressor or element stops (``stop`` is
+  ``power``), the restart lockout counting from there; a start at that
+  instant does not run, and a mode write held in a window is withdrawn.
+  Among direct writes at one instant, a Power Off wins over another
+  mode. The heater keeps its own setpoint; the tank coasts at the
+  standby rate through its draws, and a TOU window opening meanwhile
+  drops no mode. The next entry, or a direct write of another mode,
+  turns it on, judged as a mode write out of Power Off, which started
+  afresh in 38 of 39 recorded writes (``powered_on_by_entry``,
+  ``powered_on_by_write``). Inside a TOU window it is taken at its
+  minute too, and ``reasons`` says ``power_off_in_window_unobserved``. A
+  walk left powered off ends in Power Off and goes on from there through
+  ``end_state``. Neither is ``write_mode_not_modelled`` or
+  ``reservation_mode_not_modelled`` any more; Vacation writes, and entry
+  ids other than 1-5, still are. A Power Off entry's setpoint is not
+  range-checked, since it is not written.
+- **Replays power the heater off and on.** ``sim_adapters.replay`` now
+  keeps a recorded change into or out of Power Off as a write, so the
+  walk is off between them. Only a change into Vacation is still left
+  out (``recorded_write_not_modelled``).
+
+Changed
+-------
+
+- **The lower-trigger hold needs a margin.** In Heat Pump and Energy
+  Saver the heater's own lower trigger waits only while the upper zone
+  is ``ControllerParams.lower_hold_margin_f`` (9.0 degF) or more above
+  the setpoint, not at or above it: at a 120.2 degF setpoint the heater
+  started at 2.0 degF above as a TOU window closed and at 6.3 degF above
+  outside one, and held at 11 degF above and more. The margin is
+  bracketed, not fitted. It applies outside a window, at a window's
+  close, after an entry powers the heater on, and in ``sim.margins``. A
+  params document without it takes the default. A start with the upper
+  zone more than 6.3 degF above the setpoint, the largest margin a start
+  was seen at, carries ``lower_trigger_held_uncertain`` as a held one
+  does.
+
+Fixed
+-----
+
+- **A replay through Standby no longer fails.** A status reporting
+  Standby (0) partway through a replay made a write the scenario
+  refused. ``sim_adapters.record`` now reads Standby as Power Off, as
+  the replay's start already did, so ``sa.observe`` names those
+  intervals ``power_off`` too.
+- **A replay keeps the first change of an old setting.** With readings
+  from more than 30 days before ``at``, a setpoint or mode unchanged
+  since then was not found, and the first change in the span was
+  dropped with no reason given. A replay now judges each change against
+  the last value in its readings, however old.
+
 Version 9.14.1 (2026-11-30)
 ===========================
 

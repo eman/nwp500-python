@@ -69,6 +69,7 @@ from nwp500.sim import controller as ctl
 from nwp500.sim.controller import (
     ELEMENT_DONE_F,
     HEAT_PUMP,
+    POWER_OFF,
     TOU_CAP_PROJECTED,
     ModeEnd,
     Owner,
@@ -76,6 +77,7 @@ from nwp500.sim.controller import (
     Start,
     StopReason,
     Tank,
+    WrittenMode,
     judge_cap,
     trigger_ahead,
     upper_on_crossing,
@@ -137,9 +139,9 @@ _SETTINGS_WRITE = "settings"
 
 #: What a write is: a reservation entry, or a direct write replayed.
 Purpose = Literal["entry", "raw"]
-#: What the heater did with an entry: ``fired`` in its minute;
-#: ``skipped`` (its minute came in Vacation or powered off); ``pending``
-#: (it fires at or after the walk's end).
+#: What the heater did with an entry: ``fired`` in its minute (powered
+#: off too, which an entry turns on); ``skipped`` (its minute came in
+#: Vacation); ``pending`` (it fires at or after the walk's end).
 EntryOutcome = Literal["fired", "pending", "skipped"]
 
 # ── Inputs ──────────────────────────────────────────────────────────
@@ -149,13 +151,14 @@ EntryOutcome = Literal["fired", "pending", "skipped"]
 class Entry:
     """A reservation entry on the heater's list: at its minute it sets
     the mode and the setpoint, both (the device's schedule, in the
-    feature's mode names). ``written_at`` is when it was written to the
-    device: the heater fires it in its minute (``Write.fires_at``); one
-    that could not fire in the walk is refused. ``id`` is carried to
-    what it causes as ``serves``."""
+    feature's mode names), or, in ``controller.POWER_OFF``, powers the
+    heater off, which keeps its own setpoint. ``written_at`` is when it
+    was written to the device: the heater fires it in its minute
+    (``Write.fires_at``); one that could not fire in the walk is
+    refused. ``id`` is carried to what it causes as ``serves``."""
 
     at: datetime
-    mode: HeaterMode
+    mode: WrittenMode
     setpoint_f: float
     written_at: datetime
     id: str | None = None
@@ -164,14 +167,15 @@ class Entry:
 @dataclass(frozen=True)
 class RawWrite:
     """A write replayed as it was made (calibration only): a
-    setpoint, a mode (the feature's names), or both at one instant. At
-    one instant every setpoint applies before every mode, whichever
-    write carries it, as an entry's do (``controller.RawWrites``). ``id``
-    is carried to what it causes as ``serves``."""
+    setpoint, a mode (the feature's names, ``controller.POWER_OFF``
+    among them), or both at one instant. At one instant every setpoint
+    applies before every mode, whichever write carries it, as an entry's
+    do (``controller.RawWrites``). ``id`` is carried to what it causes
+    as ``serves``."""
 
     at: datetime
     setpoint_f: float | None = None
-    mode: HeaterMode | None = None
+    mode: WrittenMode | None = None
     id: str | None = None
 
 
@@ -186,12 +190,15 @@ class Heater:
     hp_lower_on_f: float | None
     #: TOU windows over the horizon, from the device's schedule.
     tou_windows: tuple[Window, ...] = ()
-    #: VACATION or POWER_OFF: nothing starts. In Vacation no entry
-    #: fires: the device skips each as its minute passes, and does not
-    #: run it late; powered off (``powered_off``) an entry fires and
-    #: turns the heater on (a device test, 2026-09-24).
+    #: VACATION or POWER_OFF at the start: nothing starts. In Vacation
+    #: no entry fires: the device skips each as its minute passes, and
+    #: does not run it late; powered off (``powered_off``) an entry
+    #: fires and turns the heater on (a device test, 2026-09-24). A
+    #: Power Off entry or write later powers it off there
+    #: (``controller.State.powered_off``).
     heating_disabled: bool = False
-    #: The heater is powered off, which is why heating is disabled.
+    #: The heater is powered off at the start, which is why heating is
+    #: disabled.
     powered_off: bool = False
     #: The mode the heater is in at the start, in the feature's names.
     mode: HeaterMode = HEAT_PUMP
@@ -226,7 +233,7 @@ class PathPoint:
     #: state has them (``physics.stratified``); None otherwise.
     layers_f: tuple[float, ...] | None = field(default=None, compare=False)
     #: Heating was disabled here (``controller.disabled``): Vacation, or
-    #: powered off with no entry having turned the heater on.
+    #: powered off.
     heating_disabled: bool = False
 
 
@@ -257,13 +264,15 @@ class HeatingInterval:
 @dataclass
 class Write:
     """An entry on the heater's list, or a raw write. An entry carries
-    the whole state, mode and setpoint; a raw write what it set
+    the whole state, mode and setpoint, or Power Off
+    (``controller.POWER_OFF``), which sets no setpoint (``setpoint_f``
+    None: the heater keeps its own); a raw write what it set
     (``setpoint_f`` None when it left the setpoint alone)."""
 
     #: When it fires: the entry's minute, or the raw write's instant.
     at: datetime
     setpoint_f: float | None
-    mode: HeaterMode | None
+    mode: WrittenMode | None
     owner: Owner
     purpose: Purpose
     #: The entry's ``id``, or the raw write's.
@@ -287,10 +296,11 @@ class Write:
 
 @dataclass
 class ModeWrite:
-    """A mode written to the heater, and what became of it."""
+    """A mode written to the heater, and what became of it: Power Off
+    (``controller.POWER_OFF``) among them, which takes at once."""
 
     at: datetime
-    mode: HeaterMode
+    mode: WrittenMode
     owner: Owner
     serves: str | None
     #: When it took effect: at once, at the window's end if it was held,
@@ -390,9 +400,13 @@ class Resume:
     def carries(self, *, heating_disabled: bool, powered_off: bool) -> bool:
         """Whether a walk in these settings goes on from it: not into or
         out of Vacation or Power Off since (``disabled``), a write the
-        simulation holds no rule for."""
+        simulation holds no rule for. A heater a Power Off in the walk
+        left off (``controller.State.powered_off``) goes on only into
+        settings that are Power Off too."""
         now = ctl.disabled(
-            self.controller,
+            dataclasses.replace(
+                self.controller, powered_on=False, powered_off=False
+            ),
             ctl.Settings(
                 hp_lower_on_f=None,
                 heating_disabled=heating_disabled,
@@ -755,7 +769,9 @@ class _Engine:
         for e in sorted(entries, key=lambda e: e.at):
             w = Write(
                 e.at,
-                e.setpoint_f,
+                # A Power Off entry sets no setpoint: the heater keeps
+                # its own.
+                None if e.mode == POWER_OFF else e.setpoint_f,
                 e.mode,
                 "plan",
                 "entry",
@@ -1407,6 +1423,9 @@ class _Engine:
         )
         if at_target:
             self.reached.append((at, cycle.setpoint_f))
+        if stop == "power" and interval.start.at == at:
+            # Started at the Power Off's instant: it never ran.
+            self._forget(interval)
         self.cycle = None
         self.pending = None
 
@@ -1537,6 +1556,14 @@ class _Engine:
                 )
             )
 
+    def _power_off_due(self, at: datetime) -> bool:
+        """Whether an entry or a raw write due at ``at`` is a Power
+        Off."""
+        return any(
+            fires == at and self.writes[i].mode == POWER_OFF
+            for fires, i in self.queue
+        ) or any(w.at <= at and w.mode == POWER_OFF for w in self.raw)
+
     def _raw_writes(self, at: datetime) -> None:
         """Every raw write due by ``at``, as it was made."""
         due: list[RawWrite] = []
@@ -1627,12 +1654,21 @@ class _Engine:
         assert el is not None
         el.off = off
 
+    def _forget(self, interval: HeatingInterval) -> None:
+        """Take ``interval`` itself out of ``heating``."""
+        n = next(i for i, h in enumerate(self.heating) if h is interval)
+        del self.heating[n]
+
     def _stop_element(self, at: datetime, stop: StopReason) -> None:
         """An element stops (``controller.StopElement``). Its heat still
         on its way reaches the water over its dead time."""
         el = self.element
         assert el is not None
         self.element = None
+        if stop == "power" and el.interval.start.at == at:
+            # Started at the Power Off's instant: it never ran.
+            self._forget(el.interval)
+            return
         if self._lag(el.zone) > timedelta(0):
             self.cooling.append(
                 ElementRun(zone=el.zone, on_at=el.on_at, off_at=at)
@@ -1928,7 +1964,13 @@ class _Engine:
         if at < self.until:
             self._check_availability()
         pending = self.state.compressor.pending
-        if pending is not None and pending.at == at and at < self.until:
+        if (
+            pending is not None
+            and pending.at == at
+            and at < self.until
+            and not self._power_off_due(at)
+        ):
+            # A Power Off at the instant drops the start instead.
             self._dispatch(ctl.StartDue(at=at, tank=self._tank()))
         if at >= self.until:
             return

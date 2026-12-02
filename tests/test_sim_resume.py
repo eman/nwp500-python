@@ -30,11 +30,11 @@ from nwp500.sim import (
     codec,
     engine,
 )
-from nwp500.sim.controller import TOU_CAP_PROJECTED
+from nwp500.sim.controller import TOU_CAP_PROJECTED, initial_state
 from nwp500.sim.engine import RESUME_DROPPED, RESUME_VERSION, Resume, Write
 from nwp500.sim.heat_pump_recovery import ModelDuration, RecoveryContext
 from nwp500.sim.inputs import Write as CommandWrite
-from nwp500.sim.params import HeaterParams
+from nwp500.sim.params import ControllerParams, HeaterParams
 
 #: Cases of ``walk_case`` across the modes, among them ones a cut once
 #: moved: a start triggered on a call's end (2), an element in the heat
@@ -500,6 +500,62 @@ def test_power_off_given_again_turns_the_heater_off() -> None:
     assert then.end_settings is not None and then.end_settings.mode == 6
 
 
+@pytest.mark.parametrize("by", ["entry", "write"])
+def test_a_power_off_partway_through_is_carried_on(by: str) -> None:
+    """In Energy Saver, a Power Off at 20:00 (an entry's or a direct
+    write's) and an entry turning the heater on at 22:00: one call an
+    hour is the walk whole. A call that ends off ends in Power Off, the
+    next goes on from it powered off in the mode it had, writing none,
+    and the entry turns it on there."""
+    params = sim.site_example_params()
+    t0 = datetime(2026, 10, 4, 19, 0, tzinfo=UTC)
+    off_at = t0.replace(hour=20)
+    on = ReservationEntry(
+        week=0xFE, hour=22, minute=0, mode=3, setpoint_half_c=124
+    )
+    off = ReservationEntry(
+        week=0xFE, hour=20, minute=0, mode=5, setpoint_half_c=100
+    )
+    entries = (off, on) if by == "entry" else (on,)
+    writes = (
+        () if by == "entry" else (CommandWrite(at=off_at, mode=6, id="off"),)
+    )
+    base = days_of_draws(1).model_copy(
+        update={
+            "start": t0,
+            "horizon": timedelta(hours=5),
+            "state": sim.HeaterState(
+                upper_f=120.0, lower_f=100.0, compressor_running=True
+            ),
+            "settings": sim.Settings(
+                setpoint_f=140.9, mode=3, hp_lower_on_f=105.0
+            ),
+            "schedules": Schedules(reservations=entries),
+            "commands": Commands(writes=writes),
+            "loads": Loads(),
+        }
+    )
+    whole = sim.simulate(base, params)
+    assert any(h.stop == "power" for h in whole.heating)
+    assert "powered_on_by_entry" in whole.reasons
+    calls = _api_chained(base, params, _hourly(base))
+    assert all(RESUME_DROPPED not in c.reasons for c in calls)
+    assert [c.end_settings.mode for c in calls if c.end_settings] == [
+        3,
+        6,
+        6,
+        3,
+        3,
+    ]
+    assert not [
+        m for c in calls for m in c.mode_writes if m.serves == "settings"
+    ]
+    _, heating = _joined([c.simulation for c in calls])
+    assert _same_heating(heating, whole.heating)
+    end, ends = whole.points[-1], calls[-1].points[-1]
+    assert (ends.upper_f, ends.lower_f) == (end.upper_f, end.lower_f)
+
+
 class _Model:
     """A recovery model that says why on every recovery."""
 
@@ -813,3 +869,27 @@ def test_a_run_carried_on_keeps_its_fans_high_speed() -> None:
     calls = _api_chained(base, params, _hourly(base))
     _, heating = _joined([c.simulation for c in calls])
     assert _same_heating(heating, whole.heating)
+
+
+def test_an_engine_resume_powered_off_goes_on_only_into_power_off() -> None:
+    """A walk a Power Off left off goes on into Power Off settings, and
+    not into settings that say the heater is on, as ``simulate`` holds
+    it."""
+    at = datetime(2026, 10, 4, 20, 0, tzinfo=UTC)
+    state = initial_state(
+        at=at,
+        setpoint_f=140.0,
+        mode="heat_pump",
+        running=False,
+        stopped_at=None,
+        params=ControllerParams(),
+    )
+    off = Resume(
+        at=at,
+        controller=dataclasses.replace(state, powered_off=True),
+        setpoint_f=140.0,
+        mode="heat_pump",
+        disabled=True,
+    )
+    assert off.carries(heating_disabled=True, powered_off=True)
+    assert not off.carries(heating_disabled=False, powered_off=False)

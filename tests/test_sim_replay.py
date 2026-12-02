@@ -13,7 +13,12 @@ import pytest
 
 from nwp500 import sim_adapters as sa
 from nwp500.models import DeviceStatus
-from nwp500.sim import Schedules, TouPeriod, default_params, simulate
+from nwp500.sim import (
+    Schedules,
+    TouPeriod,
+    default_params,
+    simulate,
+)
 from nwp500.sim.codec import scenario_from_document, scenario_to_document
 
 T0 = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
@@ -132,6 +137,60 @@ class TestOverTheSpan:
         r = _replay(record, 150)
         assert r.scenario.commands.writes == ()
         assert r.reasons == ("recorded_write_not_modelled",)
+
+    def test_a_power_off_and_its_power_on_are_replayed(
+        self, record: Any
+    ) -> None:
+        """Off at 200, on by hand at 230: the walk is off between and
+        heats on after."""
+        record.set(200, dhwOperationSetting=6)
+        record.set(230, dhwOperationSetting=1)
+        r = _replay(record, 150, until=360)
+        assert [(w.at, w.mode) for w in r.scenario.commands.writes] == [
+            (at(200), 6),
+            (at(230), 1),
+        ]
+        assert r.reasons == ()
+        result = simulate(r.scenario, default_params())
+        off = [p for p in result.points if at(200) < p.at < at(230)]
+        assert off and all(p.heating_disabled for p in off)
+        assert not result.points[-1].heating_disabled
+
+    def test_a_setting_holds_from_its_last_change_however_old(
+        self, device_status_dict: dict[str, Any]
+    ) -> None:
+        old = T0 - timedelta(days=31)
+        heat_pump = device_status_dict | {"dhwOperationSetting": 1}
+        readings = [
+            (old, DeviceStatus.model_validate(heat_pump)),
+            *(
+                (at(m), DeviceStatus.model_validate(heat_pump))
+                for m in range(0, 60, 5)
+            ),
+            (
+                at(60),
+                DeviceStatus.model_validate(
+                    device_status_dict | {"dhwOperationSetting": 6}
+                ),
+            ),
+        ]
+        r = sa.replay(
+            readings,
+            at=at(30),
+            until=at(120),
+            tz="UTC",
+            environment=sa.environment(ambient=65.0),
+        )
+        assert [(w.at, w.mode) for w in r.scenario.commands.writes] == [
+            (at(60), 6)
+        ]
+
+    def test_standby_is_power_off(self, record: Any) -> None:
+        record.set(200, dhwOperationSetting=0)
+        record.set(230, dhwOperationSetting=6)
+        r = _replay(record, 150)
+        assert [w.mode for w in r.scenario.commands.writes] == [6]
+        assert r.reasons == ()
 
     def test_the_tou_switchs_changes(self, record: Any) -> None:
         record.set(0, touStatus=1)

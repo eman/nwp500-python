@@ -28,9 +28,11 @@ from nwp500.sim.controller import (
     ELEMENT_DONE_F,
     HEAT_PUMP_UNAVAILABLE,
     LOWER_TRIGGER_AT_SETPOINT,
+    WrittenMode,
     cap_stop,
     lower_trigger_f,
 )
+from nwp500.sim.controller import POWER_OFF as ENGINE_POWER_OFF
 from nwp500.sim.decay import AmbientSampler, compute_start_time
 from nwp500.sim.defaults import SITE_CIRCULATION
 from nwp500.sim.delivery import (
@@ -62,6 +64,7 @@ from nwp500.sim.heating_trajectory import HeatingPoint
 from nwp500.sim.inputs import (
     ELECTRIC,
     ENERGY_SAVER,
+    ENTRY_POWER_OFF,
     HEAT_PUMP,
     HIGH_DEMAND,
     POWER_OFF,
@@ -118,6 +121,7 @@ from nwp500.sim.tank_physics import (
 from nwp500.sim.tou_triggers import (
     LOWER_TRIGGER_HELD,
     heater_start,
+    hold_in_doubt,
     in_window,
     while_enabled,
 )
@@ -436,12 +440,18 @@ def _entries(
 ) -> list[Entry]:
     """The reservations' firings over the span, as the engine's
     entries: the commands' schedule if they write one, else the
-    heater's."""
+    heater's. A Power Off entry (``ENTRY_POWER_OFF``) powers the heater
+    off at its minute; an id outside 1-5 is left out
+    (``reservation_mode_not_modelled``)."""
     out: list[Entry] = []
     for f in reservation_firings(
         scenario.reservation_schedule, tz, scenario.start, scenario.until
     ):
-        mode = ENGINE_MODE.get(f.entry.mode)
+        mode: WrittenMode | None = (
+            ENGINE_POWER_OFF
+            if f.entry.mode == ENTRY_POWER_OFF
+            else ENGINE_MODE.get(f.entry.mode)
+        )
         if mode is None:
             reasons.append("reservation_mode_not_modelled")
             continue
@@ -471,7 +481,8 @@ def _check_setpoint(what: str, f: float) -> None:
 def _check_setpoints(scenario: Scenario) -> None:
     """Refuse a write or a written reservation whose setpoint is outside
     the range the simulation can run (``_check_setpoint``); the device's
-    own limits are its feature's."""
+    own limits are its feature's. A Power Off entry's setpoint is not
+    written (the heater keeps its own), so it is not checked."""
     asked = [
         (f"write at {w.at.isoformat()}", w.setpoint_f)
         for w in scenario.commands.writes
@@ -480,6 +491,7 @@ def _check_setpoints(scenario: Scenario) -> None:
     asked += [
         (f"reservation {i}", half_c_to_f(e.setpoint_half_c))
         for i, e in enumerate(scenario.commands.reservations or ())
+        if e.mode != ENTRY_POWER_OFF
     ]
     for what, f in asked:
         _check_setpoint(what, f)
@@ -488,13 +500,19 @@ def _check_setpoints(scenario: Scenario) -> None:
 def _raw_writes(scenario: Scenario, reasons: list[str]) -> list[RawWrite]:
     """The commands' writes as the engine takes them: each setpoint as
     the device will hold it (``engine.quantise``, half degrees Celsius),
-    and a write into Vacation or Power Off dropped whole, setpoint and
-    all, since the simulation holds no rule for what it does."""
+    and a write into Vacation dropped whole, setpoint and all, since the
+    simulation holds no rule for what it does. A write of Power Off is
+    the heater turned off at its instant, its setpoint, if any, applying
+    first (``controller._power_off``)."""
     out: list[RawWrite] = []
     for w in scenario.commands.writes:
-        mode: HeaterMode | None = None
+        mode: WrittenMode | None = None
         if w.mode is not None:
-            mode = ENGINE_MODE.get(w.mode)
+            mode = (
+                ENGINE_POWER_OFF
+                if w.mode == POWER_OFF
+                else ENGINE_MODE.get(w.mode)
+            )
             if mode is None:
                 reasons.append("write_mode_not_modelled")
                 continue
@@ -591,6 +609,9 @@ def simulate(
         # would.
         resume = None
         reasons.append(RESUME_DROPPED)
+    if resume is not None and s.settings.mode == POWER_OFF:
+        # Powered off, the heater keeps the mode it had: no write of it.
+        mode = resume.controller.mode.commanded
     if resume is None:
         s = _stopped_at_start(s)
     setpoint_f = s.settings.setpoint_f
@@ -750,21 +771,28 @@ def _end(s: Scenario, sim: Simulation) -> dict[str, Any]:
     assert r is not None
     last = sim.points[-1]
     el = r.element
-    commanded = r.controller.mode.commanded
+    ctl_state = r.controller
+    commanded = ctl_state.mode.commanded
+    started_off = s.settings.mode == POWER_OFF
     # The mode in force at the start unless a write moved it: Vacation
-    # and Power Off are the engine's Heat Pump, with heating disabled,
-    # and an entry that turns the heater on leaves Power Off.
-    powered_on = s.settings.mode == POWER_OFF and r.controller.powered_on
-    mode = (
-        s.settings.mode
-        if commanded == _engine_mode(s.settings.mode)[0] and not powered_on
-        else _DEVICE_MODE[commanded]
-    )
-    if powered_on:
-        # Out of Power Off as the settings say: Power Off given again is
-        # the heater turned off, not the entry's turning on.
+    # and Power Off are the engine's Heat Pump, with heating disabled;
+    # an entry that turns the heater on leaves Power Off, and a Power
+    # Off in the walk enters it.
+    if ctl_state.powered_off or (started_off and not ctl_state.powered_on):
+        mode = POWER_OFF
+    elif started_off or commanded != _engine_mode(s.settings.mode)[0]:
+        mode = _DEVICE_MODE[commanded]
+    else:
+        mode = s.settings.mode
+    if ctl_state.powered_on or ctl_state.powered_off:
+        # On or off as the settings now say: Power Off given again is
+        # the heater turned off, as at a walk's start, not the entry's
+        # turning on nor the walk's Power Off.
         r = dataclasses.replace(
-            r, controller=dataclasses.replace(r.controller, powered_on=False)
+            r,
+            controller=dataclasses.replace(
+                ctl_state, powered_on=False, powered_off=False
+            ),
         )
     return {
         "end_state": HeaterState(
@@ -1038,6 +1066,7 @@ def standby(
             reasons.append("draw_out_of_domain")
     starts_at = trigger = None
     held = False
+    doubt = False
     margin: float | None = None
     if settings is not None:
         mode, disabled = _engine_mode(settings.mode)
@@ -1136,13 +1165,26 @@ def standby(
                     windows=windows,
                     setpoint_f=settings.setpoint_f,
                     mode=flags[i][1],
+                    hold_margin_f=params.controller.lower_hold_margin_f,
                 )
                 held = held or held_here
+                doubt = doubt or (
+                    not held_here
+                    and hold_in_doubt(
+                        trajectory[i : j + 1],
+                        lower_on(flags[i][0]),
+                        [m for m in coast.impulses if a <= m.at <= b],
+                        windows=windows,
+                        setpoint_f=settings.setpoint_f,
+                        mode=flags[i][1],
+                        hold_margin_f=params.controller.lower_hold_margin_f,
+                    )
+                )
                 last_stretch = k + 1 == len(edges)
                 if at is not None and (at < b or last_stretch):
                     starts_at, trigger = at, why
                     break
-            if held:
+            if held or doubt:
                 reasons.append(LOWER_TRIGGER_HELD)
             if (
                 settings.hp_lower_on_f is not None

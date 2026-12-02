@@ -142,7 +142,9 @@ last walk left is a write at the start. Each draw meets its own
 day's mains, so a walk going on past midnight meets the next day's as
 one walk does. A change into or out of
 Vacation or Power Off is a write the simulation holds no rule for: that
-walk starts afresh from the tank and the history, and says so.
+walk starts afresh from the tank and the history, and says so. A walk
+that a Power Off entry or write left powered off ends in Power Off, and
+the next goes on from it powered off.
 
 
 The tank

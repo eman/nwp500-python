@@ -5,10 +5,12 @@ grid; starts under 30 min apart merged), the heater starts on its own in
 three ways, and the TOU window decides which applies:
 
 - **Outside the window**, when the lower tank falls to ``hp_lower_on``
-  (104.9 °F), the trigger a projection always modelled. It also
-  requires the upper tank below the setpoint, waiting while it is at or
-  above it (``heater_start``; a device test, 2026-10-03, and Energy
-  Saver on 2026-09-21). In Energy Saver a draw's drop starts it there.
+  (104.9 °F), the trigger a projection always modelled. It waits while
+  the upper tank is well above the setpoint, by
+  ``ControllerParams.lower_hold_margin_f`` or more (``heater_start``; a
+  device test, 2026-10-03, and Energy Saver on 2026-09-21), and not
+  with it nearer (starts at +2.0 and +6.3 °F, 2026-12-01 and 12-02).
+  In Energy Saver a draw's drop starts it there.
 - **Inside the window**, when the upper tank is more than
   ``UPPER_DEFICIT_F`` below the setpoint: at the opening, or later as it
   cools or a draw takes it there. The trigger keeps its name,
@@ -16,7 +18,8 @@ three ways, and the TOU window decides which applies:
 - **At the window's close**, when the lower tank crossed ``hp_lower_on``
   inside it. The lower trigger waits out the window: 11 of 11 closes
   with the lower tank below it and the upper tank short of the setpoint
-  started at once (2026-04-08 to 10-24); the one with the upper tank
+  started at once (2026-04-08 to 10-24), as did one with the upper tank
+  2.0 °F above it (2026-12-01); the one with the upper tank 18.7 °F
   above the setpoint did not. Of 19 in-window crossings
   with the compressor off (raw rows, 2026-04-08 to 10-01), none started
   on the lower trigger before the close; the six that started early
@@ -39,6 +42,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from nwp500.sim.decay import Impulse, threshold_crossing
+from nwp500.sim.params import ControllerParams
+
+#: The lower trigger's hold margin a caller that passes none is given:
+#: ``ControllerParams.lower_hold_margin_f``'s default.
+_HOLD_MARGIN_F = ControllerParams().lower_hold_margin_f
 
 #: A TOU window: its opening and its close (exclusive), aware instants.
 Window = tuple[datetime, datetime]
@@ -227,6 +235,7 @@ def autonomous_start(
     setpoint_f: float | None = None,
     lower_waits_for_upper_short: bool = False,
     drop_starts: bool = False,
+    hold_margin_f: float = _HOLD_MARGIN_F,
 ) -> tuple[datetime | None, Trigger | None]:
     """The first instant the heater would start itself, and why.
 
@@ -243,18 +252,25 @@ def autonomous_start(
 
     With ``lower_waits_for_upper_short`` (``heater_start``'s, from a
     device test on 2026-10-03), the lower crossing counts only once the
-    upper tank is also below ``setpoint_f``: with
-    the upper tank at or above it, the lower trigger waits for it to
-    fall below, and is dropped if it does not within the projection.
-    Outside a window, 104 of 104 crossings in ``HEAT_PUMP`` that reached
-    two probe steps under ``hp_lower_on`` started within 30 s, every one
-    with the upper tank 1.26-23.04 °F short of the setpoint; the one
-    with the upper tank above it, the test's hold-off (+14.04 °F at
-    120.2 °F, 2026-10-03), fell to 99.5 °F and started nothing in the
-    15 min before its closing entry (measured to 2026-10-03 21:30 UTC).
-    That the start then follows the upper tank's fall below the setpoint
-    is *assumed*: nothing has measured the release. A lower tank warmed
-    back over the setting by then waits for its next crossing.
+    upper tank is less than ``hold_margin_f`` above ``setpoint_f``: with
+    the upper tank that far above it or more, the lower trigger waits
+    for it to fall nearer, and is dropped if it does not within the
+    projection. The same holds at a window's close: a crossing inside
+    the window starts the heater at the close only with the upper tank
+    nearer than that by then. Outside a window, 104 of 104 crossings in
+    ``HEAT_PUMP`` that reached two probe steps under ``hp_lower_on``
+    started within 30 s, every one with the upper tank 1.26-23.04 °F
+    short of the setpoint; the test's hold-off (+14.04 °F at 120.2 °F,
+    2026-10-03) fell to 99.5 °F and started nothing in the 15 min before
+    its closing entry (measured to 2026-10-03 21:30 UTC). Above the
+    setpoint by less, two starts in ``HEAT_PUMP`` at 120.2 °F: at a
+    window's close with the upper tank +2.0 °F and the lower at 75.2 °F
+    (2026-12-01), and within the minute of a crossing outside a window
+    with it +6.3 °F (2026-12-02). The margin lies between those and the
+    holds (``ControllerParams.lower_hold_margin_f``). That the start
+    then follows the upper tank's fall to the margin is *assumed*:
+    nothing has measured the release. A lower tank warmed back over the
+    setting by then waits for its next crossing.
 
     With ``drop_starts`` as well (Energy Saver's), a draw's drop at or
     after the lower crossing also releases it. On 2026-09-21 Energy
@@ -276,7 +292,11 @@ def autonomous_start(
     ):
         crossed = lower_at
         lower_at = _upper_crossing(
-            trajectory, setpoint_f, drops, crossed, end + _INSTANT
+            trajectory,
+            setpoint_f + hold_margin_f,
+            drops,
+            crossed,
+            end + _INSTANT,
         )
         if (
             lower_at is not None
@@ -340,16 +360,18 @@ def autonomous_start(
 
 
 #: The reason a projection carries when the lower trigger's hold (the
-#: upper tank at or above the setpoint) moved or dropped a start: it
-#: rests on two days, 2026-10-03 in ``heat_pump`` and 2026-09-21 in
-#: ``energy_saver``.
+#: upper tank ``ControllerParams.lower_hold_margin_f`` or more above the
+#: setpoint) moved or dropped a start: the holds rest on two days,
+#: 2026-10-03 in ``heat_pump`` and 2026-09-21 in ``energy_saver``, the
+#: margin is bracketed, not fitted, and the release is assumed.
 LOWER_TRIGGER_HELD = "lower_trigger_held_uncertain"
 
 
 #: The modes the hold rests on: ``heat_pump`` (the heater profile's
 #: default mode; the 104 crossings and the 2026-10-03 device test were
 #: in it) and ``energy_saver`` (2026-09-21, a lower tank 18 °F under its
-#: setting for 9 h 54 min with the upper tank above the setpoint).
+#: setting for 9 h 54 min with the upper tank 11-19 °F above the
+#: setpoint).
 LOWER_HOLD_MODES = frozenset({"heat_pump", "energy_saver"})
 
 #: The mode whose held lower trigger a draw's drop starts: on
@@ -367,10 +389,12 @@ def heater_start(
     windows: Sequence[tuple[datetime, datetime]] = (),
     setpoint_f: float | None = None,
     mode: str | None = None,
+    hold_margin_f: float = _HOLD_MARGIN_F,
 ) -> tuple[datetime | None, Trigger | None, bool]:
     """When the heater would start itself, as both a standby forecast
     and a simulation project it: the ``autonomous_start`` rules, with
-    the lower trigger held while the upper tank is at or above
+    the lower trigger held while the upper tank is ``hold_margin_f``
+    (``ControllerParams.lower_hold_margin_f``) or more above
     ``setpoint_f`` (``lower_waits_for_upper_short``) in
     ``LOWER_HOLD_MODES`` only, and in ``DROP_STARTS_MODE`` started by a
     draw's drop (``drop_starts``).
@@ -398,8 +422,49 @@ def heater_start(
         setpoint_f=setpoint_f,
         lower_waits_for_upper_short=True,
         drop_starts=mode == DROP_STARTS_MODE,
+        hold_margin_f=hold_margin_f,
     )
     return at, trigger, (at, trigger) != unheld
+
+
+#: The largest margin over the setpoint the lower trigger was seen to
+#: start at, °F: +6.3 at a 120.2 °F setpoint outside a window
+#: (2026-12-02). Between it and the smallest hold seen (+11 °F) the
+#: heater's own threshold is not measured
+#: (``ControllerParams.lower_hold_margin_f``).
+HOLD_STARTED_F = 6.3
+
+
+def hold_in_doubt(
+    trajectory: Sequence[tuple[datetime, float, float]],
+    hp_lower_on: float,
+    impulses: Iterable[Impulse] | None = None,
+    *,
+    windows: Sequence[tuple[datetime, datetime]] = (),
+    setpoint_f: float | None = None,
+    mode: str | None = None,
+    hold_margin_f: float = _HOLD_MARGIN_F,
+) -> bool:
+    """Whether a start ``heater_start`` finds unheld at
+    ``hold_margin_f`` would have been held by any margin over
+    ``HOLD_STARTED_F``: the upper tank in the unmeasured part of the
+    bracket, so the start carries ``LOWER_TRIGGER_HELD`` too."""
+    if setpoint_f is None or hold_margin_f <= HOLD_STARTED_F:
+        return False
+    # Over the start measured there by more than its reading's tenth.
+    over = HOLD_STARTED_F + 0.1
+    line = setpoint_f + over
+    if not any(upper >= line for _, upper, _ in trajectory):
+        return False
+    return heater_start(
+        trajectory,
+        hp_lower_on,
+        impulses,
+        windows=windows,
+        setpoint_f=setpoint_f,
+        mode=mode,
+        hold_margin_f=over,
+    )[2]
 
 
 def in_window(

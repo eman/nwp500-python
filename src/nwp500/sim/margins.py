@@ -35,8 +35,9 @@ draws summed, where those figures are of one draw each.
 The triggers are the heat pump's (``tou_triggers.heater_start``): the
 lower zone falling to its trigger (``hp_lower_on``, no nearer the
 setpoint than the setpoint itself, ``controller.lower_trigger_f``), held
-in the modes that hold it while the upper zone is at or above the
-setpoint, and in Energy Saver released by a drop (a draw's, or the
+in the modes that hold it while the upper zone is
+``ControllerParams.lower_hold_margin_f`` or more above the setpoint,
+and in Energy Saver released by a drop (a draw's, or the
 circulation's); inside a TOU window it waits for the close, so a
 crossing there starts the heater at the close. And inside a window, the
 upper zone more than ``UPPER_DEFICIT_F`` below the setpoint. The points
@@ -58,7 +59,7 @@ from nwp500.sim.circulation import Circulation
 from nwp500.sim.controller import COMPRESSOR_MODES
 from nwp500.sim.engine import PathPoint
 from nwp500.sim.inputs import Loads
-from nwp500.sim.params import HeaterParams
+from nwp500.sim.params import ControllerParams, HeaterParams
 from nwp500.sim.tou_triggers import (
     DROP_STARTS_MODE,
     LOWER_HOLD_MODES,
@@ -162,10 +163,14 @@ def _lower_margin(
     p: PathPoint,
     hp_lower_on_f: float | None,
     drops: Sequence[_Span],
+    hold_margin_f: float,
 ) -> float | None:
     if hp_lower_on_f is None:
         return None
-    held = _mode(p) in LOWER_HOLD_MODES and p.upper_f >= p.setpoint_f
+    held = (
+        _mode(p) in LOWER_HOLD_MODES
+        and p.upper_f >= p.setpoint_f + hold_margin_f
+    )
     if held and not _released(prev, p, drops):
         return None
     return p.lower_f - min(hp_lower_on_f, p.setpoint_f)
@@ -203,12 +208,17 @@ def start_margins(
     a drop, a draw's or the circulation's, releases the held lower
     trigger; ``params`` the walk's, for the gap its circulation runs are
     merged within (``CirculationParams.run_gap_min``; without them, the
-    default gap), and each margin the gallons the draws put in the hour
+    default gap) and the lower trigger's hold
+    (``ControllerParams.lower_hold_margin_f``; without them, its
+    default), and each margin the gallons the draws put in the hour
     up to it (``StartMargin.drawn_gal``), from the walk's first point on,
     as the engine takes them, and before ``until`` where it is given
     (the walk's end, which the engine takes no draw at). A point in a
     mode without the
     compressor, or with heating disabled, counts for neither."""
+    hold_margin_f = (
+        ControllerParams() if params is None else params.controller
+    ).lower_hold_margin_f
     drops: list[_Span] = []
     pieces: list[tuple[datetime, float]] | None = None
     if loads is not None:
@@ -238,7 +248,10 @@ def start_margins(
                 continue
             prev = points[n - 1] if n > 0 else None
             found: list[tuple[MarginTrigger, float | None]] = [
-                ("lower", _lower_margin(prev, p, hp_lower_on_f, drops))
+                (
+                    "lower",
+                    _lower_margin(prev, p, hp_lower_on_f, drops, hold_margin_f),
+                )
             ]
             if in_window(p.at, tou_windows):
                 found.append(("upper_at_tou_open", _upper_margin(p)))

@@ -137,8 +137,9 @@ the tank takes the upper probe down with it.
 
 - the compressor starts when the lower thermistor falls to
   ``hp_lower_on`` (in Heat Pump and Energy Saver, only with the upper
-  zone below the setpoint, though in Energy Saver a draw's drop starts
-  it), after a setpoint write that leaves the upper zone short,
+  zone less than ``lower_hold_margin_f``, 9 degF, above the setpoint,
+  though in Energy Saver a draw's drop starts it), after a setpoint
+  write that leaves the upper zone short,
   after a mode write, or inside a TOU window when the upper zone is
   more than 14.4 degF short;
 - inside a TOU window the lower trigger is held until the window
@@ -149,7 +150,10 @@ the tank takes the upper probe down with it.
   tests restarted 5 min 28 s and 5 min 31 s after the stop);
 - reservations fire in their minute; Vacation and Power Off start no
   heating. In Vacation an entry is skipped; powered off, it fires and
-  turns the heater on, judged as a mode write.
+  turns the heater on, judged as a mode write. A Power Off entry or
+  write powers the heater off at its minute, stopping what runs; it
+  keeps its own setpoint, and the tank coasts until an entry turns it
+  on.
 
 **The tank's layers now.** Two probes cannot say how much hot water is
 left once the hot/cold boundary sits between them: after a draw the

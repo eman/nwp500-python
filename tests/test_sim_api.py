@@ -273,13 +273,14 @@ class TestSimulateIsTheEngine:
         assert "powered_on_by_entry" in off.reasons
         assert not run(5).heating
 
-    @pytest.mark.parametrize("mode", [0, 5, 6])
-    def test_an_entry_outside_1_to_4_is_not_modelled(
+    @pytest.mark.parametrize("mode", [0, 6])
+    def test_an_entry_outside_1_to_5_is_not_modelled(
         self, params: HeaterParams, mode: int
     ) -> None:
         """Entry modes are ``ReservationMode`` ids: 5 is Power Off and 0 an
         unused slot; 6 is what earlier library versions wrote for Power
-        Off. None is modelled, and each says so."""
+        Off, and what the heater does with it is not known. Neither is
+        modelled, and each says so."""
         e = ReservationEntry(
             week=EVERY_DAY, hour=20, minute=0, mode=mode, setpoint_half_c=124
         )
@@ -569,7 +570,7 @@ class TestWhatTheResultSays:
         self, params: HeaterParams
     ) -> None:
         s = _scenario(
-            commands=Commands(writes=(Write(at=at(1.0), mode=6),)),
+            commands=Commands(writes=(Write(at=at(1.0), mode=5),)),
         )
         assert "write_mode_not_modelled" in simulate(s, params).reasons
 
@@ -1110,3 +1111,302 @@ class TestARunUnderWayAtTheStart:
             at_rest,
         )
         assert got == want
+
+
+class TestTheLowerTriggersHoldMargin:
+    """In ``heat_pump`` the lower trigger waits only while the upper zone
+    is ``ControllerParams.lower_hold_margin_f`` or more above the
+    setpoint: two starts nearer it, and the hold it was built on."""
+
+    PST = "America/Los_Angeles"
+
+    @staticmethod
+    def _walk(
+        params: HeaterParams,
+        start: datetime,
+        upper: float,
+        lower: float,
+        *,
+        windows: tuple[tuple[datetime, datetime], ...] = (),
+        hours: float = 3.0,
+    ) -> Any:
+        return simulate(
+            Scenario(
+                start=start,
+                horizon=timedelta(hours=hours),
+                tz=TestTheLowerTriggersHoldMargin.PST,
+                state=HeaterState(upper_f=upper, lower_f=lower),
+                settings=Settings(setpoint_f=120.2, hp_lower_on_f=104.9),
+                history=History(
+                    compressor_stopped_at=start - timedelta(hours=3)
+                ),
+                environment=Environment(ambient_f=AMBIENT_F, humidity=48.0),
+            ),
+            params,
+            tou_windows_in_force=windows,
+        )
+
+    def test_at_a_windows_close_2_f_above_the_setpoint_it_starts(
+        self, params: HeaterParams
+    ) -> None:
+        """2026-12-01 21:00:01 PST, the TOU window's close: upper zone
+        122.2 °F, lower 75.2 °F, setpoint 120.2 °F; it started."""
+        closes = datetime(2026, 12, 2, 5, 0, tzinfo=UTC)  # 21:00 PST
+        start = closes - timedelta(minutes=20)
+        got = self._walk(
+            params,
+            start,
+            122.4,
+            75.4,
+            windows=((closes - timedelta(hours=5), closes),),
+        )
+        first = got.heating[0].start
+        assert (first.at, first.trigger) == (closes, "lower_at_tou_close")
+        assert "lower_trigger_held_uncertain" not in got.reasons
+
+    def test_outside_a_window_6_3_f_above_the_setpoint_it_starts(
+        self, params: HeaterParams
+    ) -> None:
+        """2026-12-02 07:00:45 PST, outside any window: upper zone
+        ~126.5 °F, the lower crossing ~104.2 °F, setpoint 120.2 °F; it
+        started within the minute."""
+        start = datetime(2026, 12, 2, 15, 0, tzinfo=UTC)  # 07:00 PST
+        got = self._walk(params, start, 126.5, 104.2)
+        first = got.heating[0].start
+        assert (first.at, first.trigger) == (start, "lower")
+        assert "lower_trigger_held_uncertain" not in got.reasons
+
+    def test_14_f_above_the_setpoint_it_still_holds(
+        self, params: HeaterParams
+    ) -> None:
+        """2026-10-03: the hold-off entry left the upper zone 14.04 °F
+        above a 120.2 °F setpoint, the lower zone fell to 99.5 °F, and
+        nothing started."""
+        start = datetime(2026, 10, 3, 18, 0, tzinfo=UTC)
+        got = self._walk(params, start, 134.24, 99.5, hours=1.0)
+        assert got.heating == []
+        assert "lower_trigger_held_uncertain" in got.reasons
+
+
+class TestAPowerOffPartwayThrough:
+    """A Power Off entry or write later in the walk: on the heater
+    tested, a Power Off entry powered it off at its minute, it kept its
+    own setpoint, and the next entry turned it on again."""
+
+    OFF = ReservationEntry(
+        week=EVERY_DAY, hour=20, minute=0, mode=5, setpoint_half_c=100
+    )
+    ON = ReservationEntry(
+        week=EVERY_DAY, hour=23, minute=0, mode=1, setpoint_half_c=122
+    )
+    DRAW = Draw(at=T0.replace(hour=21), gallons=40.0)
+
+    def _off_then_on(self, params: HeaterParams) -> Any:
+        return simulate(
+            _scenario(
+                horizon=timedelta(hours=6),
+                state=HeaterState(
+                    upper_f=125.0, lower_f=100.0, compressor_running=True
+                ),
+                schedules=Schedules(reservations=(self.OFF, self.ON)),
+                loads=Loads(draws=(self.DRAW,)),
+            ),
+            params,
+        )
+
+    def test_it_stops_a_run_and_holds_through_a_draw(
+        self, params: HeaterParams
+    ) -> None:
+        off, on = T0.replace(hour=20), T0.replace(hour=23)
+        got = self._off_then_on(params)
+        first = got.heating[0]
+        assert (first.start.cause, first.end, first.stop) == (
+            "running",
+            off,
+            "power",
+        )
+        later = [h.start.at for h in got.heating[1:]]
+        assert later and all(t >= on for t in later)
+        assert "powered_on_by_entry" in got.reasons
+        # Off through the draw, the lower zone under its setting.
+        span = [p for p in got.points if off < p.at < on]
+        assert span and all(p.heating_disabled for p in span)
+        assert min(p.lower_f for p in span) < 105.0
+        assert not any(p.heating_disabled for p in got.points if p.at > on)
+        # The entry fired, its setpoint not taken: the heater keeps its
+        # own.
+        fired = [w for w in got.writes if w.at == off]
+        assert [(w.mode, w.setpoint_f, w.outcome) for w in fired] == [
+            ("power_off", None, "fired")
+        ]
+        assert all(p.setpoint_f == 140.9 for p in span)
+        took = [m for m in got.mode_writes if m.mode == "power_off"]
+        assert [m.took_at for m in took] == [off]
+        assert got.end_history.compressor_stopped_at is not None
+
+    def test_it_loses_heat_at_the_standby_rate(
+        self, params: HeaterParams
+    ) -> None:
+        """Off, the tank coasts as one walked from the same tank in Power
+        Off does: the same standby loss and the same draw."""
+        off, on = T0.replace(hour=20), T0.replace(hour=23)
+        got = self._off_then_on(params)
+        at_off = [p for p in got.points if p.at == off][-1]
+        assert at_off.layers_f is not None
+        alone = simulate(
+            _scenario(
+                start=off,
+                horizon=on - off,
+                state=HeaterState(
+                    upper_f=at_off.upper_f,
+                    lower_f=at_off.lower_f,
+                    layers_f=at_off.layers_f,
+                ),
+                settings=Settings(
+                    setpoint_f=140.9, mode=6, hp_lower_on_f=105.0
+                ),
+                history=History(compressor_stopped_at=off),
+                loads=Loads(draws=(self.DRAW,)),
+            ),
+            params,
+        )
+        assert alone.heating == []
+
+        def path(points: Any) -> list[tuple[datetime, float, float]]:
+            return [
+                (p.at, p.upper_f, p.lower_f) for p in points if off < p.at < on
+            ]
+
+        ours, theirs = path(got.points), path(alone.points)
+        assert [q[0] for q in ours] == [q[0] for q in theirs]
+        for (_, u0, l0), (_, u1, l1) in zip(ours, theirs, strict=True):
+            assert (u0, l0) == pytest.approx((u1, l1), abs=1e-9)
+
+    def test_a_direct_power_off_write(self, params: HeaterParams) -> None:
+        """``Write(mode=6)``: the heater turned off at its instant, with
+        what runs stopped, and no entry to turn it on again."""
+        at_ = at(0.5)
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=3),
+                state=HeaterState(
+                    upper_f=125.0, lower_f=100.0, compressor_running=True
+                ),
+                commands=Commands(writes=(Write(at=at_, mode=6, id="off"),)),
+            ),
+            params,
+        )
+        assert "write_mode_not_modelled" not in got.reasons
+        assert [(h.end, h.stop) for h in got.heating] == [(at_, "power")]
+        assert [(m.mode, m.owner, m.took_at) for m in got.mode_writes] == [
+            ("power_off", "raw", at_)
+        ]
+        assert got.end_settings is not None and got.end_settings.mode == 6
+
+    def test_a_start_due_at_its_minute_is_dropped(
+        self, params: HeaterParams
+    ) -> None:
+        """A start the lockout deferred to the Power Off's minute does
+        not run for no time: the Power Off drops it."""
+        off = T0.replace(hour=20)
+        lockout = params.controller.restart_lockout
+        got = simulate(
+            _scenario(
+                start=off - timedelta(minutes=2),
+                horizon=timedelta(hours=1),
+                state=HeaterState(upper_f=125.0, lower_f=100.0),
+                history=History(compressor_stopped_at=off - lockout),
+                schedules=Schedules(reservations=(self.OFF,)),
+            ),
+            params,
+        )
+        assert got.heating == []
+        assert got.end_settings is not None and got.end_settings.mode == 6
+
+    @pytest.mark.parametrize("first", [2, 6])
+    def test_a_start_made_at_its_instant_does_not_run(
+        self, params: HeaterParams, first: int
+    ) -> None:
+        """Electric and Power Off written at one instant, in either
+        order: the Power Off wins, and the element Electric would start
+        there does not run."""
+        at_ = at(0.5)
+        modes = (first, 8 - first)
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=2),
+                state=HeaterState(
+                    upper_f=125.0, lower_f=100.0, compressor_running=True
+                ),
+                commands=Commands(
+                    writes=tuple(Write(at=at_, mode=m) for m in modes)
+                ),
+            ),
+            params,
+        )
+        # The run under way stops there; no element is started.
+        assert [(h.source, h.end) for h in got.heating] == [("compressor", at_)]
+        assert got.end_settings is not None and got.end_settings.mode == 6
+
+    def test_its_entry_setpoint_is_not_checked(
+        self, params: HeaterParams
+    ) -> None:
+        """A Power Off entry's setpoint is not written, so one outside
+        the range does not refuse the walk."""
+        off = self.OFF.model_copy(update={"setpoint_half_c": 0})
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=6),
+                commands=Commands(reservations=(off,)),
+            ),
+            params,
+        )
+        assert [m.mode for m in got.mode_writes] == ["power_off"]
+
+    def test_a_direct_write_turns_it_on(self, params: HeaterParams) -> None:
+        """Off by a write and on by another: the heater heats after."""
+        off, on = at(0.5), at(2.0)
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=6),
+                state=HeaterState(upper_f=125.0, lower_f=100.0),
+                commands=Commands(
+                    writes=(Write(at=off, mode=6), Write(at=on, mode=1))
+                ),
+            ),
+            params,
+        )
+        assert "powered_on_by_write" in got.reasons
+        first, *later = got.heating
+        assert (first.end, first.stop) == (off, "power")
+        assert later and all(h.start.at >= on for h in later)
+        assert got.end_settings is not None and got.end_settings.mode == 1
+
+    def test_inside_a_tou_window_it_is_taken_at_its_minute(
+        self, params: HeaterParams
+    ) -> None:
+        """An entry's mode is held to a window's close; a Power Off entry
+        is taken at its minute there too, which nothing has shown."""
+        off = ReservationEntry(
+            week=EVERY_DAY, hour=0, minute=0, mode=5, setpoint_half_c=100
+        )
+        got = simulate(
+            _scenario(
+                start=at(3.5),
+                horizon=timedelta(hours=3),
+                state=HeaterState(upper_f=120.0, lower_f=100.0),
+                schedules=Schedules(
+                    tou_enabled=True,
+                    tou_periods=_peak(23, 4),
+                    reservations=(off,),
+                ),
+            ),
+            params,
+        )
+        minute = at(5.0)
+        assert WINDOW[0][0] < minute < WINDOW[0][1]
+        took = [m for m in got.mode_writes if m.mode == "power_off"]
+        assert [(m.took_at, m.held) for m in took] == [(minute, False)]
+        assert all(p.heating_disabled for p in got.points if p.at > minute)
+        assert all(h.end <= minute for h in got.heating)
+        assert "power_off_in_window_unobserved" in got.reasons

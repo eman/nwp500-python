@@ -802,7 +802,9 @@ class ControllerParams:
       4, in a device test).
 
     Out of ``vacation`` or ``power_off`` the heater starts afresh (38 of
-    39 started); the simulation holds no rule for those writes. Inside
+    39 started); the simulation holds no rule for a write out of
+    Vacation, and out of Power Off it turns the heater on, an entry's or
+    a direct write's (``controller``). Inside
     a TOU window a mode is held (``controller``); the heater's own drop
     to ``heat_pump`` there is judged as a setpoint write is.
     """
@@ -855,6 +857,27 @@ class ControllerParams:
     #: out of its own median, the stop it places is 2.4 min off against
     #: 3.3 for a fixed run-on (``heat_pump_fit.run_ons``).
     hp_stop_overshoot_f: float = field(default=0.9, metadata=_p(FITTED, "°F"))
+    #: In ``heat_pump`` and ``energy_saver`` the heater's own lower
+    #: trigger waits while the upper zone is this far or more above the
+    #: setpoint, °F, outside a TOU window and at its close alike
+    #: (``tou_triggers.heater_start``). Bracketed, not fitted. Held:
+    #: +14.04 °F in ``heat_pump`` (a device test, 2026-10-03, the lower
+    #: zone falling to 99.5 °F with nothing started) and +11 to +19 °F
+    #: in ``energy_saver`` (2026-09-21, 9 h 54 min). Started, in
+    #: ``heat_pump`` at a 120.2 °F setpoint: +2.0 °F at a TOU window's
+    #: close, the lower zone at 75.2 °F (2026-12-01 21:00 PST), and
+    #: +6.3 °F outside any window, within the minute of the lower zone
+    #: crossing its setting (2026-12-02 07:00 PST). 9 °F lies between
+    #: the largest margin that started and the smallest that held; where
+    #: in (6.3, 11) the heater's own threshold lies is not measured.
+    lower_hold_margin_f: float = field(
+        default=9.0,
+        metadata=_p(
+            MEASURED,
+            "°F",
+            note="bracketed, not fitted: started at +6.3, held at +11",
+        ),
+    )
     #: The heat pump runs only with the air around the heater and the
     #: water in the tank inside these, °F (low, high: the low included,
     #: the high not); outside them it does not run and the elements heat
