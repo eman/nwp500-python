@@ -133,6 +133,24 @@ class TestOverTheSpan:
         assert r.scenario.commands.writes == ()
         assert r.reasons == ("recorded_write_not_modelled",)
 
+    def test_power_off_is_replayed_and_a_direct_power_on_is_not(
+        self, record: Any
+    ) -> None:
+        record.set(200, dhwOperationSetting=6)
+        record.set(230, dhwOperationSetting=1)
+        r = _replay(record, 150)
+        assert [(w.at, w.mode) for w in r.scenario.commands.writes] == [
+            (at(200), 6)
+        ]
+        assert r.reasons == ("recorded_write_not_modelled",)
+
+    def test_standby_is_power_off(self, record: Any) -> None:
+        record.set(200, dhwOperationSetting=0)
+        record.set(230, dhwOperationSetting=6)
+        r = _replay(record, 150)
+        assert [w.mode for w in r.scenario.commands.writes] == [6]
+        assert r.reasons == ()
+
     def test_the_tou_switchs_changes(self, record: Any) -> None:
         record.set(0, touStatus=1)
         record.set(200, touStatus=0)

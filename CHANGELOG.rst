@@ -21,6 +21,10 @@ Added
   Power Off and goes on from there through ``end_state``. Neither is
   ``write_mode_not_modelled`` or ``reservation_mode_not_modelled`` any
   more; Vacation writes, and entry ids other than 1-5, still are.
+- **Replays power the heater off.** ``sim_adapters.replay`` now keeps a
+  recorded change into Power Off as a write, so the walk powers off
+  there. A change into Vacation, or one out of Power Off made directly,
+  is still left out (``recorded_write_not_modelled``).
 
 Changed
 -------
@@ -34,6 +38,14 @@ Changed
   bracketed, not fitted. It applies outside a window, at a window's
   close, after an entry powers the heater on, and in ``sim.margins``. A
   params document without it takes the default.
+
+Fixed
+-----
+
+- **A replay through Standby no longer fails.** A status reporting
+  Standby (0) partway through a replay made a write the scenario
+  refused. Standby now reads as Power Off there, as it already did at
+  the replay's start.
 
 Version 9.14.1 (2026-11-30)
 ===========================
