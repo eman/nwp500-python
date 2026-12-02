@@ -613,8 +613,8 @@ into Vacation is not modelled: it is left out, and ``reasons`` says so
 than 1-5 (``reservation_mode_not_modelled``). A Power Off write or
 entry powers the heater off at its instant: what runs stops (``stop``
 ``power``), the heater keeps its own setpoint, and the tank coasts until
-an entry turns it on (:doc:`/reference/simulator-inputs`, "Power Off
-entries"). ``input_wh`` is None when an interval's energy could not be
+an entry or a direct mode write turns it on
+(:doc:`/reference/simulator-inputs`, "Power Off entries"). ``input_wh`` is None when an interval's energy could not be
 priced.
 
 Reservation entries can be given as the device holds them. Pass the
@@ -1673,11 +1673,9 @@ before ``at``. When the compressor last stopped and when the tank last
 heated come from the record's edges. Every setpoint or mode change
 over the span is a write, except the heater's own drop to Heat Pump as
 a TOU window opens. The TOU switch's changes are kept too. A change
-into Power Off (or Standby) powers the heater off at its instant, and
-an entry in ``schedules`` firing after it turns the heater on. A change
-into Vacation cannot be simulated, and neither can turning the heater
-on directly: such a change is left out and named in ``r.reasons``,
-the Power Off before a direct power-on with it. The record holds no schedule, so give the
+into Power Off (or Standby) powers the heater off at its instant, and a
+change out of it turns the heater on. A change into Vacation cannot be
+simulated: it is left out and named in ``r.reasons``. The record holds no schedule, so give the
 heater's own, read with this library. With ``air``, the air is the
 recorded readings as 10-minute means from 6 hours before ``at``, and
 ``humidity=``

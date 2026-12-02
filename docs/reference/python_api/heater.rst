@@ -72,9 +72,14 @@ The code is the ``DhwOperationSetting`` value the device takes and a
 record holds. ``modelled`` is false for a mode the simulation does not
 heat in: a write into Vacation is dropped from a simulation with the
 reason ``write_mode_not_modelled``, and one of Power Off is walked as
-the heater powered off at its instant, until an entry turns it on.
-``profile.modelled_names`` gives the modelled ones, ``profile.names``
-all of them.
+the heater powered off at its instant, until an entry or a direct mode
+write turns it on. ``profile.modelled_names`` gives the modelled ones,
+``profile.names`` all of them.
+
+A ``power_off`` in a plan or a simulation stands for the heater's power
+command, not for the operation-mode command carrying code 6, which on
+the unit tested set Energy Saver (:doc:`/reference/simulator-inputs`).
+Send a plan's ``power_off`` with the power command.
 
 ``profile.name_of(reported)`` names a mode the heater reported, given
 as its device name (``"HIGH_DEMAND"``), a ``DhwOperationSetting`` or its

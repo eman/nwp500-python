@@ -233,7 +233,7 @@ class PathPoint:
     #: state has them (``physics.stratified``); None otherwise.
     layers_f: tuple[float, ...] | None = field(default=None, compare=False)
     #: Heating was disabled here (``controller.disabled``): Vacation, or
-    #: powered off with no entry having turned the heater on.
+    #: powered off.
     heating_disabled: bool = False
 
 
@@ -401,10 +401,12 @@ class Resume:
         """Whether a walk in these settings goes on from it: not into or
         out of Vacation or Power Off since (``disabled``), a write the
         simulation holds no rule for. A heater a Power Off in the walk
-        left off (``controller.State.powered_off``) is off whatever
-        these settings say."""
+        left off (``controller.State.powered_off``) goes on only into
+        settings that are Power Off too."""
         now = ctl.disabled(
-            self.controller,
+            dataclasses.replace(
+                self.controller, powered_on=False, powered_off=False
+            ),
             ctl.Settings(
                 hp_lower_on_f=None,
                 heating_disabled=heating_disabled,
@@ -1551,6 +1553,14 @@ class _Engine:
                 )
             )
 
+    def _power_off_due(self, at: datetime) -> bool:
+        """Whether an entry or a raw write due at ``at`` is a Power
+        Off."""
+        return any(
+            fires == at and self.writes[i].mode == POWER_OFF
+            for fires, i in self.queue
+        ) or any(w.at <= at and w.mode == POWER_OFF for w in self.raw)
+
     def _raw_writes(self, at: datetime) -> None:
         """Every raw write due by ``at``, as it was made."""
         due: list[RawWrite] = []
@@ -1942,7 +1952,13 @@ class _Engine:
         if at < self.until:
             self._check_availability()
         pending = self.state.compressor.pending
-        if pending is not None and pending.at == at and at < self.until:
+        if (
+            pending is not None
+            and pending.at == at
+            and at < self.until
+            and not self._power_off_due(at)
+        ):
+            # A Power Off at the instant drops the start instead.
             self._dispatch(ctl.StartDue(at=at, tank=self._tank()))
         if at >= self.until:
             return

@@ -299,7 +299,8 @@ Lowering the setpoint
   setpoint and started at 6.3. Where between them it lies is not
   measured; the simulator holds the lower trigger from 9 degF above the
   setpoint (``ControllerParams.lower_hold_margin_f``), and says
-  ``lower_trigger_held_uncertain`` where that moves a start.
+  ``lower_trigger_held_uncertain`` where that moves a start, and where a
+  start comes with the upper tank more than 6.3 degF above it.
 * **In** ``ENERGY_SAVER`` **the lower trigger also waits while the upper
   tank is well above the setpoint, and a draw releases it.** Before
   that pump run, the lower zone had sat near 87 degF for 9 h 54 min,

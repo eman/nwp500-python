@@ -121,6 +121,7 @@ from nwp500.sim.tank_physics import (
 from nwp500.sim.tou_triggers import (
     LOWER_TRIGGER_HELD,
     heater_start,
+    hold_in_doubt,
     in_window,
     while_enabled,
 )
@@ -480,7 +481,8 @@ def _check_setpoint(what: str, f: float) -> None:
 def _check_setpoints(scenario: Scenario) -> None:
     """Refuse a write or a written reservation whose setpoint is outside
     the range the simulation can run (``_check_setpoint``); the device's
-    own limits are its feature's."""
+    own limits are its feature's. A Power Off entry's setpoint is not
+    written (the heater keeps its own), so it is not checked."""
     asked = [
         (f"write at {w.at.isoformat()}", w.setpoint_f)
         for w in scenario.commands.writes
@@ -489,6 +491,7 @@ def _check_setpoints(scenario: Scenario) -> None:
     asked += [
         (f"reservation {i}", half_c_to_f(e.setpoint_half_c))
         for i, e in enumerate(scenario.commands.reservations or ())
+        if e.mode != ENTRY_POWER_OFF
     ]
     for what, f in asked:
         _check_setpoint(what, f)
@@ -1063,6 +1066,7 @@ def standby(
             reasons.append("draw_out_of_domain")
     starts_at = trigger = None
     held = False
+    doubt = False
     margin: float | None = None
     if settings is not None:
         mode, disabled = _engine_mode(settings.mode)
@@ -1164,11 +1168,23 @@ def standby(
                     hold_margin_f=params.controller.lower_hold_margin_f,
                 )
                 held = held or held_here
+                doubt = doubt or (
+                    not held_here
+                    and hold_in_doubt(
+                        trajectory[i : j + 1],
+                        lower_on(flags[i][0]),
+                        [m for m in coast.impulses if a <= m.at <= b],
+                        windows=windows,
+                        setpoint_f=settings.setpoint_f,
+                        mode=flags[i][1],
+                        hold_margin_f=params.controller.lower_hold_margin_f,
+                    )
+                )
                 last_stretch = k + 1 == len(edges)
                 if at is not None and (at < b or last_stretch):
                     starts_at, trigger = at, why
                     break
-            if held:
+            if held or doubt:
                 reasons.append(LOWER_TRIGGER_HELD)
             if (
                 settings.hp_lower_on_f is not None

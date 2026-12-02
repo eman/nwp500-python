@@ -62,9 +62,9 @@ end (``Horizon``).
   repeating its state starts nothing.
 - **Power Off**, an entry's or a direct write's, powers the heater off
   at its instant (``_power_off``): what runs stops, the restart lockout
-  counting from there, and nothing starts until an entry turns it on
-  again. A Power Off entry keeps the heater's own setpoint, not the
-  entry's (a device test).
+  counting from there, and nothing starts until an entry or a direct
+  mode write turns it on again. A Power Off entry keeps the heater's
+  own setpoint, not the entry's (a device test).
 - **The TOU cap**, judged at the recovery's end
   (``judge_cap``): one ending inside a window stops ``tou_cap_f``
   short of its target.
@@ -116,6 +116,7 @@ from nwp500.sim.tou_triggers import (
     Trigger,
     Window,
     heater_start,
+    hold_in_doubt,
 )
 
 # ── Vocabulary ──────────────────────────────────────────────────────
@@ -158,6 +159,10 @@ POWERED_ON_BY_ENTRY = "powered_on_by_entry"
 #: window holds an entry's mode to its close, and nothing has shown
 #: whether it holds a Power Off (``_power_off``).
 POWER_OFF_IN_WINDOW_UNOBSERVED = "power_off_in_window_unobserved"
+#: A direct mode write turned a powered-off heater on, judged as an
+#: entry's (``_mode_write``): out of Power Off the heater starts afresh
+#: (``ControllerParams``), as an entry measured it.
+POWERED_ON_BY_WRITE = "powered_on_by_write"
 #: The heat pump was outside its operating range
 #: (``ControllerParams.hp_air_range_f``, ``hp_water_range_f``) in the walk.
 HEAT_PUMP_UNAVAILABLE = "heat_pump_unavailable"
@@ -324,7 +329,8 @@ class State:
     #: A powered-off heater an entry has turned on (``_entry_fires``).
     powered_on: bool = False
     #: Powered off partway through the walk, by a Power Off write or
-    #: entry (``_power_off``), until an entry turns it on again.
+    #: entry (``_power_off``), until an entry or a direct mode write
+    #: turns it on again.
     powered_off: bool = False
     #: The heat pump inside its operating range
     #: (``HeatPumpAvailability``): outside it, it does not run.
@@ -1413,16 +1419,21 @@ def _mode_write(
     zone 27.5 °F above the setpoint and one 2.4 °F short of it, started
     nothing for hours (2026-09-21 00:48 and 23:24 UTC).
 
-    In Vacation or powered off the simulation holds no rule for a write
-    that leaves them: it is recorded, and takes nothing. ``afresh`` is
-    an entry turning a powered-off heater on: the heater re-evaluates
-    even in the mode it had (out of ``power_off`` it starts afresh,
-    ``ControllerParams``)."""
+    In Vacation the simulation holds no rule for a write that leaves
+    it: it is recorded, and takes nothing. Powered off, a direct write
+    turns the heater on in its mode, as an entry does
+    (``POWERED_ON_BY_WRITE``). ``afresh`` is the heater turned on so:
+    it re-evaluates even in the mode it had (out of ``power_off`` it
+    starts afresh, 38 of 39 writes, ``ControllerParams``)."""
     ref = s.state.mode.recorded
     s.modes(recorded=ref + 1)
     s.act(RecordModeWrite(s.at, mode, owner, serves))
     if s.disabled:
-        return
+        if owner != "raw" or not powered_off(s.state, s.settings):
+            return
+        s.state = replace(s.state, powered_on=True, powered_off=False)
+        s.note(POWERED_ON_BY_WRITE)
+        afresh = True
     held = s.state.mode.held
     s.modes(commanded=mode, held=None)
     if held is not None:
@@ -1457,9 +1468,10 @@ def _power_off(s: _Step, owner: Owner, serves: str | None) -> None:
     A running compressor stops, the restart lockout counting from here
     as it does from a walk that starts powered off; a running element
     stops, its heat already on its way still reaching the water; a
-    start pending is dropped. A mode write held in a window stays held.
-    The tank coasts on, losing heat at the standby rate, and nothing
-    starts while it is off (``disabled``).
+    start pending is dropped, and a mode write held in a window is
+    withdrawn. The tank coasts on, losing heat at the standby rate, and
+    nothing starts while it is off (``disabled``), nor does a window's
+    opening or close change its mode (``_window_opens``).
 
     In Vacation it is recorded and takes nothing, as any write out of
     Vacation; powered off already, it takes and changes nothing."""
@@ -1475,6 +1487,10 @@ def _power_off(s: _Step, owner: Owner, serves: str | None) -> None:
     if s.in_tou():
         s.note(POWER_OFF_IN_WINDOW_UNOBSERVED)
     s.pend(None)
+    held = s.state.mode.held
+    if held is not None:
+        s.modes(held=None)
+        s.act(ModeWithdrawn(held.ref, s.at))
     if s.state.compressor.running:
         _stop_compressor(s, "power")
     if s.state.element.running:
@@ -1591,8 +1607,7 @@ def _entry_fires(s: _Step, ev: EntryFires) -> None:
     s.act(EntryFired(ev.ref))
     mode = ev.mode
     if mode == POWER_OFF:
-        if not off:
-            _power_off(s, "plan", ev.serves)
+        _power_off(s, "plan", ev.serves)
         return
     powering_on = off
     if powering_on:
@@ -1623,10 +1638,15 @@ def _raw_writes(s: _Step, ev: RawWrites) -> None:
     device's own order at one instant is unmeasured (no mode and
     setpoint write on the record share an instant; the three pairs
     17-67 ms apart come in either order). A Power Off among the modes
-    takes at once (``_power_off``)."""
-    # A mode the writes change at once decides; a held one does not.
+    takes at once (``_power_off``), and on a heater powered off another
+    mode turns it on (``_mode_write``)."""
+    # A mode the writes change at once decides, as does one turning a
+    # powered-off heater on; a held one does not.
+    off = powered_off(s.state, s.settings)
     follows = any(
-        w.mode is not None and _takes(s, w.mode, "raw") for w in ev.writes
+        w.mode is not None
+        and (_takes(s, w.mode, "raw") or (off and w.mode != POWER_OFF))
+        for w in ev.writes
     )
     for w in ev.writes:
         if w.setpoint_f is not None:
@@ -1677,7 +1697,13 @@ def _window_opens(s: _Step, ev: WindowOpens) -> None:
     within 2 s), and within 11 s in a device run (2026-09-20 01:35
     UTC). Crossing a price-band boundary is untested. It re-evaluates,
     as that run's compressor start 21-32 s later shows. The mode
-    returns only when a later write sets it again."""
+    returns only when a later write sets it again. A heater powered off
+    runs no mode to drop: a window opening then, unobserved, changes
+    nothing (``POWER_OFF_IN_WINDOW_UNOBSERVED``)."""
+    if powered_off(s.state, s.settings):
+        if s.mode in ELEMENT_MODES:
+            s.note(POWER_OFF_IN_WINDOW_UNOBSERVED)
+        return
     if s.mode not in ELEMENT_MODES:
         return
     s.note("element_mode_dropped_projected")
@@ -1993,7 +2019,18 @@ def trigger_ahead(
         hold_margin_f=params.lower_hold_margin_f,
     )
     # The lower trigger held by an upper zone well above the setpoint
-    # rests on two days, its margin on a bracket.
+    # rests on two days, its margin on a bracket: a start with the upper
+    # zone inside the bracket is as uncertain as a hold.
+    if not held:
+        held = hold_in_doubt(
+            trajectory,
+            on,
+            impulses,
+            windows=settings.tou_windows,
+            setpoint_f=state.setpoint_f,
+            mode=state.mode.in_force,
+            hold_margin_f=params.lower_hold_margin_f,
+        )
     notes = (LOWER_TRIGGER_HELD,) if held else ()
     if (
         not elements

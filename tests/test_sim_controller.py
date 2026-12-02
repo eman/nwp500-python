@@ -333,11 +333,17 @@ class TestTheCompressor:
         a coast takes it nearer (the release is assumed)."""
         m = P.lower_hold_margin_f
         st = fresh(setpoint=120.2)
-        for above, starts in ((2.0, True), (6.3, True), (m, False)):
+        # +8 °F starts, inside the unmeasured bracket (+6.3, +11): noted.
+        for above, starts, noted in (
+            (2.0, True, False),
+            (6.3, True, False),
+            (8.0, True, True),
+            (m, False, True),
+        ):
             coast = [(T0, 120.2 + above, 104.0), (at(10), 120.2 + above, 103.0)]
             ahead, found = trigger_ahead(st, settings(), P, coast, [], T0)
             assert (ahead is not None) is starts, above
-            assert found == (() if starts else (LOWER_TRIGGER_HELD,))
+            assert found == ((LOWER_TRIGGER_HELD,) if noted else ()), above
         falling = [
             (T0, 120.2 + m + 1.0, 104.0),
             (at(10), 120.2 + m - 1.0, 103.0),
@@ -981,8 +987,10 @@ class TestEntries:
                 mode=controller.POWER_OFF,
             ),
         )
-        assert of(acts, EntryFired) and not of(acts, RecordModeWrite)
-        assert same == again
+        # Recorded and taken as a direct write's is, changing nothing.
+        assert of(acts, EntryFired) and of(acts, ModeTook)
+        assert same == replace(again, mode=same.mode)
+        assert same.mode.in_force == again.mode.in_force
 
     def test_a_power_off_in_vacation_takes_nothing(self) -> None:
         """Vacation skips an entry, Power Off's too; a direct Power Off
@@ -1050,6 +1058,87 @@ class TestEntries:
             st, _ = step(st, replace(e, tank=tank(120, 100)))
         assert st.setpoint_f == 145.0
         assert st.powered_off and st.compressor.pending is None
+
+    @pytest.mark.parametrize("by", ["walk", "start"])
+    def test_a_direct_write_turns_a_powered_off_heater_on(
+        self, by: str
+    ) -> None:
+        """Out of Power Off the heater starts afresh (38 of 39 writes):
+        a direct mode write turns it on, judged as an entry's is,
+        whether a Power Off came in the walk or it began off."""
+        s = settings(powered_off=by == "start")
+        off = fresh()
+        if by == "walk":
+            off, _ = step(
+                off,
+                ModeWrite(
+                    at=T0,
+                    tank=tank(130, 120),
+                    mode=controller.POWER_OFF,
+                    owner="raw",
+                ),
+                s,
+            )
+        assert controller.disabled(off, s)
+        on, acts = step(
+            off,
+            ModeWrite(
+                at=at(30), tank=tank(120, 100), mode="heat_pump", owner="raw"
+            ),
+            s,
+        )
+        assert controller.POWERED_ON_BY_WRITE in notes(acts)
+        assert not controller.disabled(on, s)
+        assert on.compressor.pending is not None
+
+    def test_a_window_opening_while_off_keeps_the_mode(self) -> None:
+        """Powered off, no element mode runs for a window to drop: the
+        mode stays, and the next entry turns the heater on in it."""
+        s = settings(windows=[(at(10), at(300))])
+        off, _ = step(
+            fresh(mode="energy_saver"),
+            ModeWrite(
+                at=T0,
+                tank=tank(130, 125),
+                mode=controller.POWER_OFF,
+                owner="raw",
+            ),
+            s,
+        )
+        st, acts = step(off, WindowOpens(at=at(10), tank=tank(130, 125)), s)
+        assert not of(acts, Dropped)
+        assert controller.POWER_OFF_IN_WINDOW_UNOBSERVED in notes(acts)
+        assert st.mode.in_force == "energy_saver"
+
+    def test_a_power_off_withdraws_a_held_write(self) -> None:
+        """A mode write held in a window does not land on a heater
+        powered off since."""
+        s = settings(windows=[WINDOW])
+        held, acts = step(
+            fresh(),
+            EntryFires(
+                at=T0,
+                tank=tank(130, 125),
+                setpoint_f=140.0,
+                mode="energy_saver",
+            ),
+            s,
+        )
+        assert held.mode.held is not None
+        off, acts = step(
+            held,
+            ModeWrite(
+                at=at(5),
+                tank=tank(130, 125),
+                mode=controller.POWER_OFF,
+                owner="raw",
+            ),
+            s,
+        )
+        assert of(acts, ModeWithdrawn) == [
+            ModeWithdrawn(held.mode.held.ref, at(5))
+        ]
+        assert off.mode.held is None
 
 
 # ── Mode writes ──────────────────────────────────────────

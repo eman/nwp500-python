@@ -802,8 +802,9 @@ class ControllerParams:
       4, in a device test).
 
     Out of ``vacation`` or ``power_off`` the heater starts afresh (38 of
-    39 started); the simulation holds no rule for a write out of either
-    but a reservation entry's out of Power Off (``controller``). Inside
+    39 started); the simulation holds no rule for a write out of
+    Vacation, and out of Power Off it turns the heater on, an entry's or
+    a direct write's (``controller``). Inside
     a TOU window a mode is held (``controller``); the heater's own drop
     to ``heat_pump`` there is judged as a setpoint write is.
     """

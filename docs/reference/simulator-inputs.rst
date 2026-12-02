@@ -379,15 +379,20 @@ heater tested it did both, and the next entry turned it on again. The
 walk does the same. A compressor or element running then stops (its
 ``stop`` is ``power``), the restart lockout counting from there; the tank
 coasts on, losing heat at the standby rate and taking its draws, and
-nothing starts until an entry turns the heater on, which is judged as a
-mode write out of Power Off (``powered_on_by_entry``). The entry is in
+nothing starts until an entry or a direct mode write turns the heater
+on, which is judged as a mode write out of Power Off
+(``powered_on_by_entry``, ``powered_on_by_write``): out of Power Off the
+heater started afresh in 38 of 39 recorded writes. While it is off, a
+TOU window's opening drops no mode, and a mode write held in a window
+is withdrawn. A start due at the Power Off's instant does not run. The entry is in
 ``writes`` with ``mode`` ``power_off`` and no setpoint, and in
 ``mode_writes``; the points while it is off have ``heating_disabled``.
 Inside a TOU window it is taken at its minute too, where an entry's mode
 is held to the window's close: that has not been seen, and ``reasons``
-says ``power_off_in_window_unobserved``. In Vacation it is skipped, as
-every entry is; on a heater powered off already it fires and changes
-nothing.
+says ``power_off_in_window_unobserved``, as it does for a window that
+opens while the heater is off in an element mode. In Vacation it is
+skipped, as every entry is; on a heater powered off already it fires,
+is recorded as taken, and changes nothing.
 
 A ``TouPeriod`` is one price period: ``season`` and ``week`` masks,
 ``start_hour``:``start_minute`` to ``end_hour``:``end_minute`` (the end
@@ -517,10 +522,10 @@ heater does on its own.
        included (``write_mode_not_modelled``). A write of Power Off (6)
        is the heater turned off at its instant, as a Power Off entry
        does (`Power Off entries`_), its setpoint, if it has one,
-       applying first; ``writes`` cannot turn it on again, an entry
-       can. It stands for the heater's power command, not the device's
-       mode command carrying 6, which on the unit tested set Energy
-       Saver.
+       applying first. A later write of another mode turns it on again,
+       in that mode, as an entry does. Power Off stands for the heater's
+       power command, not the device's mode command carrying 6, which on
+       the unit tested set Energy Saver.
    * - ``reservations``
      - None
      - A reservation schedule written at the start, replacing the
@@ -548,7 +553,7 @@ heater does on its own.
      - None
      - ``{"on": false}`` walks as Power Off (6) from the start: heating
        running there stops (`Settings: Settings`_), and none starts
-       until a reservation entry turns the heater on.
+       until a reservation entry or a mode write turns the heater on.
        ``{"on": true}`` is no change on a heater that is on; on one in
        Power Off it returns the heater to the mode it had before, which
        the scenario does not hold, so it is left out with
@@ -1277,9 +1282,11 @@ The ones about inputs and parameters:
    * - ``lower_trigger_held_uncertain``
      - The lower trigger was held (the upper zone
        ``controller.lower_hold_margin_f`` or more above the setpoint, or
-       a window), which moved or dropped a start: the holds rest on two
-       days, the margin is bracketed, not fitted, and the release is
-       assumed.
+       a window), which moved or dropped a start; or a start came with
+       the upper zone over +6.3 °F, the largest margin a start was seen
+       at, where a margin anywhere in the bracket would have held it.
+       The holds rest on two days, the margin is bracketed, not fitted,
+       and the release is assumed.
    * - ``lower_trigger_at_setpoint``
      - ``Settings.hp_lower_on_f`` is at or over the setpoint, so the
        compressor's lower trigger read at the setpoint instead: over it,
@@ -1299,6 +1306,9 @@ The ones about inputs and parameters:
        window, where an entry's mode is held to the window's close:
        whether the window holds a Power Off has not been seen
        (`Power Off entries`_).
+   * - ``powered_on_by_entry``, ``powered_on_by_write``
+     - An entry, or a direct mode write, turned a powered-off heater on,
+       judged as a mode write out of Power Off (`Power Off entries`_).
    * - ``vacation_not_modelled``, ``power_not_modelled``
      - A ``vacation`` command whose return falls inside the span (or
        given to a heater in Power Off), or ``power`` on given to a heater
@@ -1318,9 +1328,7 @@ The ones about inputs and parameters:
        physics had no path to stretch onto it (its integration failed
        or was truncated, or the model clamped the duration).
    * - ``recorded_write_not_modelled``
-     - A recorded change into Vacation was left out of a replay, or a
-       Power Off and the direct power-on after it (no entry fired in
-       between). Any other change into Power Off is replayed.
+     - A recorded change into Vacation was left out of a replay.
    * - ``heat_pump_unavailable``
      - The heat pump was outside its operating range
        (``controller.hp_air_range_f``, ``hp_water_range_f``) in the

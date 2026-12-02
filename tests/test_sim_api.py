@@ -1303,6 +1303,60 @@ class TestAPowerOffPartwayThrough:
         ]
         assert got.end_settings is not None and got.end_settings.mode == 6
 
+    def test_a_start_due_at_its_minute_is_dropped(
+        self, params: HeaterParams
+    ) -> None:
+        """A start the lockout deferred to the Power Off's minute does
+        not run for no time: the Power Off drops it."""
+        off = T0.replace(hour=20)
+        lockout = params.controller.restart_lockout
+        got = simulate(
+            _scenario(
+                start=off - timedelta(minutes=2),
+                horizon=timedelta(hours=1),
+                state=HeaterState(upper_f=125.0, lower_f=100.0),
+                history=History(compressor_stopped_at=off - lockout),
+                schedules=Schedules(reservations=(self.OFF,)),
+            ),
+            params,
+        )
+        assert got.heating == []
+        assert got.end_settings is not None and got.end_settings.mode == 6
+
+    def test_its_entry_setpoint_is_not_checked(
+        self, params: HeaterParams
+    ) -> None:
+        """A Power Off entry's setpoint is not written, so one outside
+        the range does not refuse the walk."""
+        off = self.OFF.model_copy(update={"setpoint_half_c": 0})
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=6),
+                commands=Commands(reservations=(off,)),
+            ),
+            params,
+        )
+        assert [m.mode for m in got.mode_writes] == ["power_off"]
+
+    def test_a_direct_write_turns_it_on(self, params: HeaterParams) -> None:
+        """Off by a write and on by another: the heater heats after."""
+        off, on = at(0.5), at(2.0)
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=6),
+                state=HeaterState(upper_f=125.0, lower_f=100.0),
+                commands=Commands(
+                    writes=(Write(at=off, mode=6), Write(at=on, mode=1))
+                ),
+            ),
+            params,
+        )
+        assert "powered_on_by_write" in got.reasons
+        first, *later = got.heating
+        assert (first.end, first.stop) == (off, "power")
+        assert later and all(h.start.at >= on for h in later)
+        assert got.end_settings is not None and got.end_settings.mode == 1
+
     def test_inside_a_tou_window_it_is_taken_at_its_minute(
         self, params: HeaterParams
     ) -> None:

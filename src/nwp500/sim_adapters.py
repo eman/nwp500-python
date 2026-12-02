@@ -106,7 +106,7 @@ from nwp500.sim.observed import observe as observe_record
 from nwp500.sim.params import CirculationParams
 from nwp500.sim.profile import HeaterProfile
 from nwp500.sim.record import Record
-from nwp500.sim.schedules import reservation_firings, weekly_runs
+from nwp500.sim.schedules import weekly_runs
 from nwp500.temperature import DeciCelsius, HalfCelsius, Temperature
 from nwp500.unit_system import get_unit_system
 
@@ -1033,9 +1033,6 @@ def change_history(
 #: A tank reading older than this at the instant is no state to start
 #: from.
 TANK_MAX_AGE = timedelta(hours=2)
-#: The reservation entry modes (``ReservationMode``) that turn a
-#: powered-off heater on: the operation modes 1-4.
-_ENTRY_TURNS_ON = frozenset({1, 2, 3, 4})
 #: How far back the compressor's edge is looked for: a recovery runs
 #: hours and the restart lockout minutes.
 COMPRESSOR_LOOKBACK = timedelta(days=1)
@@ -1047,8 +1044,7 @@ STATUS_LOOKBACK = timedelta(days=7)
 class Replay:
     """A past scenario built from what the heater reported, and what
     could not be put in it (``recorded_write_not_modelled``: a write
-    into Vacation, or a Power Off and a direct power-on after it, for
-    which the simulator holds no rule)."""
+    into Vacation, for which the simulator holds no rule)."""
 
     scenario: Scenario
     reasons: tuple[str, ...]
@@ -1227,11 +1223,9 @@ def replay(
       over the span as a write, but the heater's own drop to Heat Pump
       at a window's opening (within ``sim.record.DROP_WITHIN`` of TOU
       switching on or its upper threshold rising). A change to Power
-      Off (or Standby) powers the walk's heater off, and a reservation
-      entry in ``schedules`` firing after it turns it on. A change into
-      Vacation, and a Power Off the heater was turned on from directly
-      (no entry fired), are left out (``recorded_write_not_modelled``),
-      the latter with its power-on.
+      Off (or Standby) powers the walk's heater off, and a change out of
+      it turns the heater on. A change into Vacation is left out
+      (``recorded_write_not_modelled``).
 
     ``schedules`` brings the TOU periods and reservations (the
     heater's own, read with this library: the record has none); its
@@ -1276,45 +1270,17 @@ def replay(
     reasons: list[str] = []
     recorded: list[Write] = []
     if writes:
-        # The instants an entry turns a powered-off walk on.
-        turned_on = [
-            f.at
-            for f in reservation_firings(
-                base.reservations if base.reservations_enabled else (),
-                ZoneInfo(tz),
-                at,
-                until,
-            )
-            if f.entry.mode in _ENTRY_TURNS_ON
-        ]
-        mode = _mode(now)
-        off_since = at
-        off_write: Write | None = None
         # Every reading is known: a setting holds from its last change
         # however long ago.
         for w in rec.writes(at, until, lookback=at - rows[0][0]):
             if w.dropped:
                 continue
+            if w.mode == VACATION:
+                # No rule for what a write into Vacation does.
+                reasons.append("recorded_write_not_modelled")
+                continue
             if w.mode is not None:
-                was_off = mode == POWER_OFF
-                mode = w.mode
-                if was_off:
-                    # An entry fired since turns the walk's heater on. A
-                    # direct power-on has no rule: the Power Off before
-                    # it is left out too, so the walk stays on.
-                    if not any(off_since < f <= w.at for f in turned_on):
-                        reasons.append("recorded_write_not_modelled")
-                        if off_write is not None:
-                            recorded.remove(off_write)
-                    off_write = None
-                    continue
-                if w.mode == VACATION:
-                    reasons.append("recorded_write_not_modelled")
-                    continue
-                write = Write(at=w.at, mode=w.mode)
-                recorded.append(write)
-                if w.mode == POWER_OFF:
-                    off_since, off_write = w.at, write
+                recorded.append(Write(at=w.at, mode=w.mode))
             if w.setpoint_f is not None:
                 recorded.append(Write(at=w.at, setpoint_f=w.setpoint_f))
     scenario = Scenario(

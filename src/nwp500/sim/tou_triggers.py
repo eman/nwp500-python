@@ -427,6 +427,46 @@ def heater_start(
     return at, trigger, (at, trigger) != unheld
 
 
+#: The largest margin over the setpoint the lower trigger was seen to
+#: start at, °F: +6.3 at a 120.2 °F setpoint outside a window
+#: (2026-12-02). Between it and the smallest hold seen (+11 °F) the
+#: heater's own threshold is not measured
+#: (``ControllerParams.lower_hold_margin_f``).
+HOLD_STARTED_F = 6.3
+
+
+def hold_in_doubt(
+    trajectory: Sequence[tuple[datetime, float, float]],
+    hp_lower_on: float,
+    impulses: Iterable[Impulse] | None = None,
+    *,
+    windows: Sequence[tuple[datetime, datetime]] = (),
+    setpoint_f: float | None = None,
+    mode: str | None = None,
+    hold_margin_f: float = _HOLD_MARGIN_F,
+) -> bool:
+    """Whether a start ``heater_start`` finds unheld at
+    ``hold_margin_f`` would have been held by any margin over
+    ``HOLD_STARTED_F``: the upper tank in the unmeasured part of the
+    bracket, so the start carries ``LOWER_TRIGGER_HELD`` too."""
+    if setpoint_f is None or hold_margin_f <= HOLD_STARTED_F:
+        return False
+    # Over the start measured there by more than its reading's tenth.
+    over = HOLD_STARTED_F + 0.1
+    line = setpoint_f + over
+    if not any(upper >= line for _, upper, _ in trajectory):
+        return False
+    return heater_start(
+        trajectory,
+        hp_lower_on,
+        impulses,
+        windows=windows,
+        setpoint_f=setpoint_f,
+        mode=mode,
+        hold_margin_f=over,
+    )[2]
+
+
 def in_window(
     at: datetime, windows: Sequence[tuple[datetime, datetime]]
 ) -> bool:

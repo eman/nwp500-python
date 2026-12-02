@@ -30,11 +30,11 @@ from nwp500.sim import (
     codec,
     engine,
 )
-from nwp500.sim.controller import TOU_CAP_PROJECTED
+from nwp500.sim.controller import TOU_CAP_PROJECTED, initial_state
 from nwp500.sim.engine import RESUME_DROPPED, RESUME_VERSION, Resume, Write
 from nwp500.sim.heat_pump_recovery import ModelDuration, RecoveryContext
 from nwp500.sim.inputs import Write as CommandWrite
-from nwp500.sim.params import HeaterParams
+from nwp500.sim.params import ControllerParams, HeaterParams
 
 #: Cases of ``walk_case`` across the modes, among them ones a cut once
 #: moved: a start triggered on a call's end (2), an element in the heat
@@ -869,3 +869,27 @@ def test_a_run_carried_on_keeps_its_fans_high_speed() -> None:
     calls = _api_chained(base, params, _hourly(base))
     _, heating = _joined([c.simulation for c in calls])
     assert _same_heating(heating, whole.heating)
+
+
+def test_an_engine_resume_powered_off_goes_on_only_into_power_off() -> None:
+    """A walk a Power Off left off goes on into Power Off settings, and
+    not into settings that say the heater is on, as ``simulate`` holds
+    it."""
+    at = datetime(2026, 10, 4, 20, 0, tzinfo=UTC)
+    state = initial_state(
+        at=at,
+        setpoint_f=140.0,
+        mode="heat_pump",
+        running=False,
+        stopped_at=None,
+        params=ControllerParams(),
+    )
+    off = Resume(
+        at=at,
+        controller=dataclasses.replace(state, powered_off=True),
+        setpoint_f=140.0,
+        mode="heat_pump",
+        disabled=True,
+    )
+    assert off.carries(heating_disabled=True, powered_off=True)
+    assert not off.carries(heating_disabled=False, powered_off=False)

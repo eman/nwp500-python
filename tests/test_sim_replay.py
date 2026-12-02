@@ -14,7 +14,6 @@ import pytest
 from nwp500 import sim_adapters as sa
 from nwp500.models import DeviceStatus
 from nwp500.sim import (
-    ReservationEntry,
     Schedules,
     TouPeriod,
     default_params,
@@ -139,40 +138,23 @@ class TestOverTheSpan:
         assert r.scenario.commands.writes == ()
         assert r.reasons == ("recorded_write_not_modelled",)
 
-    def test_a_power_off_an_entry_turns_on_is_replayed(
+    def test_a_power_off_and_its_power_on_are_replayed(
         self, record: Any
     ) -> None:
+        """Off at 200, on by hand at 230: the walk is off between and
+        heats on after."""
         record.set(200, dhwOperationSetting=6)
         record.set(230, dhwOperationSetting=1)
-        # 15:50 UTC, minute 230: the entry turning it on.
-        entry = ReservationEntry(
-            week=254, hour=15, minute=50, mode=1, setpoint_half_c=116
-        )
-        r = _replay(record, 150, schedules=Schedules(reservations=(entry,)))
-        assert [(w.at, w.mode) for w in r.scenario.commands.writes] == [
-            (at(200), 6)
-        ]
-        assert r.reasons == ()
-
-    def test_a_power_off_turned_on_directly_is_left_out(
-        self, record: Any
-    ) -> None:
-        record.set(200, dhwOperationSetting=6)
-        record.set(230, dhwOperationSetting=1)
-        record.set(260, dhwOperationSetting=2)
         r = _replay(record, 150, until=360)
         assert [(w.at, w.mode) for w in r.scenario.commands.writes] == [
-            (at(260), 2)
+            (at(200), 6),
+            (at(230), 1),
         ]
-        assert r.reasons == ("recorded_write_not_modelled",)
-
-    def test_a_power_off_still_on_at_the_end_is_replayed(
-        self, record: Any
-    ) -> None:
-        record.set(200, dhwOperationSetting=6)
-        r = _replay(record, 150)
-        assert [w.mode for w in r.scenario.commands.writes] == [6]
         assert r.reasons == ()
+        result = simulate(r.scenario, default_params())
+        off = [p for p in result.points if at(200) < p.at < at(230)]
+        assert off and all(p.heating_disabled for p in off)
+        assert not result.points[-1].heating_disabled
 
     def test_a_setting_holds_from_its_last_change_however_old(
         self, device_status_dict: dict[str, Any]
