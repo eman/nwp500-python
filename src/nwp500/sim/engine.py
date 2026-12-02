@@ -69,6 +69,7 @@ from nwp500.sim import controller as ctl
 from nwp500.sim.controller import (
     ELEMENT_DONE_F,
     HEAT_PUMP,
+    POWER_OFF,
     TOU_CAP_PROJECTED,
     ModeEnd,
     Owner,
@@ -76,6 +77,7 @@ from nwp500.sim.controller import (
     Start,
     StopReason,
     Tank,
+    WrittenMode,
     judge_cap,
     trigger_ahead,
     upper_on_crossing,
@@ -137,9 +139,9 @@ _SETTINGS_WRITE = "settings"
 
 #: What a write is: a reservation entry, or a direct write replayed.
 Purpose = Literal["entry", "raw"]
-#: What the heater did with an entry: ``fired`` in its minute;
-#: ``skipped`` (its minute came in Vacation or powered off); ``pending``
-#: (it fires at or after the walk's end).
+#: What the heater did with an entry: ``fired`` in its minute (powered
+#: off too, which an entry turns on); ``skipped`` (its minute came in
+#: Vacation); ``pending`` (it fires at or after the walk's end).
 EntryOutcome = Literal["fired", "pending", "skipped"]
 
 # ── Inputs ──────────────────────────────────────────────────────────
@@ -149,13 +151,14 @@ EntryOutcome = Literal["fired", "pending", "skipped"]
 class Entry:
     """A reservation entry on the heater's list: at its minute it sets
     the mode and the setpoint, both (the device's schedule, in the
-    feature's mode names). ``written_at`` is when it was written to the
-    device: the heater fires it in its minute (``Write.fires_at``); one
-    that could not fire in the walk is refused. ``id`` is carried to
-    what it causes as ``serves``."""
+    feature's mode names), or, in ``controller.POWER_OFF``, powers the
+    heater off, which keeps its own setpoint. ``written_at`` is when it
+    was written to the device: the heater fires it in its minute
+    (``Write.fires_at``); one that could not fire in the walk is
+    refused. ``id`` is carried to what it causes as ``serves``."""
 
     at: datetime
-    mode: HeaterMode
+    mode: WrittenMode
     setpoint_f: float
     written_at: datetime
     id: str | None = None
@@ -164,14 +167,15 @@ class Entry:
 @dataclass(frozen=True)
 class RawWrite:
     """A write replayed as it was made (calibration only): a
-    setpoint, a mode (the feature's names), or both at one instant. At
-    one instant every setpoint applies before every mode, whichever
-    write carries it, as an entry's do (``controller.RawWrites``). ``id``
-    is carried to what it causes as ``serves``."""
+    setpoint, a mode (the feature's names, ``controller.POWER_OFF``
+    among them), or both at one instant. At one instant every setpoint
+    applies before every mode, whichever write carries it, as an entry's
+    do (``controller.RawWrites``). ``id`` is carried to what it causes
+    as ``serves``."""
 
     at: datetime
     setpoint_f: float | None = None
-    mode: HeaterMode | None = None
+    mode: WrittenMode | None = None
     id: str | None = None
 
 
@@ -186,12 +190,15 @@ class Heater:
     hp_lower_on_f: float | None
     #: TOU windows over the horizon, from the device's schedule.
     tou_windows: tuple[Window, ...] = ()
-    #: VACATION or POWER_OFF: nothing starts. In Vacation no entry
-    #: fires: the device skips each as its minute passes, and does not
-    #: run it late; powered off (``powered_off``) an entry fires and
-    #: turns the heater on (a device test, 2026-09-24).
+    #: VACATION or POWER_OFF at the start: nothing starts. In Vacation
+    #: no entry fires: the device skips each as its minute passes, and
+    #: does not run it late; powered off (``powered_off``) an entry
+    #: fires and turns the heater on (a device test, 2026-09-24). A
+    #: Power Off entry or write later powers it off there
+    #: (``controller.State.powered_off``).
     heating_disabled: bool = False
-    #: The heater is powered off, which is why heating is disabled.
+    #: The heater is powered off at the start, which is why heating is
+    #: disabled.
     powered_off: bool = False
     #: The mode the heater is in at the start, in the feature's names.
     mode: HeaterMode = HEAT_PUMP
@@ -257,13 +264,15 @@ class HeatingInterval:
 @dataclass
 class Write:
     """An entry on the heater's list, or a raw write. An entry carries
-    the whole state, mode and setpoint; a raw write what it set
+    the whole state, mode and setpoint, or Power Off
+    (``controller.POWER_OFF``), which sets no setpoint (``setpoint_f``
+    None: the heater keeps its own); a raw write what it set
     (``setpoint_f`` None when it left the setpoint alone)."""
 
     #: When it fires: the entry's minute, or the raw write's instant.
     at: datetime
     setpoint_f: float | None
-    mode: HeaterMode | None
+    mode: WrittenMode | None
     owner: Owner
     purpose: Purpose
     #: The entry's ``id``, or the raw write's.
@@ -287,10 +296,11 @@ class Write:
 
 @dataclass
 class ModeWrite:
-    """A mode written to the heater, and what became of it."""
+    """A mode written to the heater, and what became of it: Power Off
+    (``controller.POWER_OFF``) among them, which takes at once."""
 
     at: datetime
-    mode: HeaterMode
+    mode: WrittenMode
     owner: Owner
     serves: str | None
     #: When it took effect: at once, at the window's end if it was held,
@@ -390,7 +400,9 @@ class Resume:
     def carries(self, *, heating_disabled: bool, powered_off: bool) -> bool:
         """Whether a walk in these settings goes on from it: not into or
         out of Vacation or Power Off since (``disabled``), a write the
-        simulation holds no rule for."""
+        simulation holds no rule for. A heater a Power Off in the walk
+        left off (``controller.State.powered_off``) is off whatever
+        these settings say."""
         now = ctl.disabled(
             self.controller,
             ctl.Settings(
@@ -755,7 +767,9 @@ class _Engine:
         for e in sorted(entries, key=lambda e: e.at):
             w = Write(
                 e.at,
-                e.setpoint_f,
+                # A Power Off entry sets no setpoint: the heater keeps
+                # its own.
+                None if e.mode == POWER_OFF else e.setpoint_f,
                 e.mode,
                 "plan",
                 "entry",

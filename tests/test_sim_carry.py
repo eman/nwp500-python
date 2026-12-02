@@ -80,11 +80,17 @@ def _cost(slots: list[tuple[datetime, float | None]]) -> float:
 SLOT = timedelta(minutes=15)
 
 
+#: The boosts: a late one to 145 degF at noon, which the lower trigger's
+#: hold (the upper tank 9 degF or more above the setpoint) keeps from
+#: reheating the lower tank that evening, and an early one at 10:00.
+LATE = (145.0, 12.0)
+EARLY = (145.0, 10.0)
+
+
 @pytest.fixture(scope="module")
 def plans() -> list[sim.SimulationResult]:
     return [
-        sim.simulate(s, PARAMS)
-        for s in (BASE, _boost(130, 14), _boost(149, 11))
+        sim.simulate(s, PARAMS) for s in (BASE, _boost(*LATE), _boost(*EARLY))
     ]
 
 
@@ -97,7 +103,7 @@ class TestCarryOn:
     def test_a_plan_and_its_tail_are_one_walk(
         self, carried: tuple[sim.Carried, ...]
     ) -> None:
-        boost = _boost(130, 14)
+        boost = _boost(*LATE)
         whole = sim.simulate(
             boost.model_copy(
                 update={
@@ -196,16 +202,17 @@ class TestCarryOn:
         self, plans: list[sim.SimulationResult]
     ) -> None:
         # At 11:00 the next day the base walk's morning recovery is over
-        # and the early boost's still under way.
+        # and a boost to 149 degF at 14:00's still under way.
         short = TAIL.model_copy(update={"horizon": timedelta(hours=11)})
-        base, _, early = sim.carry_on(plans, short, PARAMS)
+        boost = sim.simulate(_boost(149, 14), PARAMS)
+        base, boosted = sim.carry_on([plans[0], boost], short, PARAMS)
         assert base.tail.end_state is not None
-        assert early.tail.end_state is not None
+        assert boosted.tail.end_state is not None
         assert not base.tail.end_state.compressor_running
-        assert early.tail.end_state.compressor_running
+        assert boosted.tail.end_state.compressor_running
         assert base.heating_alike
-        assert not early.heating_alike
-        assert not early.settled
+        assert not boosted.heating_alike
+        assert not boosted.settled
 
     def test_a_held_mode_does_not_outlast_the_tails_settings(self) -> None:
         # Electric in force at 22:00 inside a window open since 21:00,

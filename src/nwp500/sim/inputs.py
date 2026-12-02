@@ -50,10 +50,13 @@ POWER_OFF = 6
 Mode = Annotated[int, Field(ge=HEAT_PUMP, le=POWER_OFF)]
 
 #: A reservation entry's mode (``ReservationMode``), its own numbering:
-#: 1-4 are the operation modes of the same ids, 5 is Power Off, and 0 an
-#: unused slot. Any id the device stores is accepted (an earlier version
-#: of the library wrote 6); only 1-4 are modelled.
+#: 1-4 are the operation modes of the same ids, 5 is Power Off
+#: (``ENTRY_POWER_OFF``), and 0 an unused slot. Any id the device stores
+#: is accepted (an earlier version of the library wrote 6); 1-5 are
+#: modelled.
 EntryMode = Annotated[int, Field(ge=0, le=255)]
+#: A reservation entry's Power Off (``ReservationMode.POWER_OFF``).
+ENTRY_POWER_OFF = 5
 
 
 def _utc(at: datetime) -> datetime:

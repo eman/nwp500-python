@@ -31,7 +31,8 @@ Summary
      - Outside a TOU window, ``hp_lower_on_temp_setting`` read
        **104.9 degF** at every setpoint from 107.6 to 149 degF. It does
        not follow the setpoint. In ``HEAT_PUMP`` and ``ENERGY_SAVER`` it
-       waits while the upper tank is at or above the setpoint; in
+       waits while the upper tank is well above the setpoint (held at
+       11 degF above it and more, started at 2.0 and 6.3 degF above); in
        ``ENERGY_SAVER`` a draw's fall starts it there.
    * - A TOU window
      - ``hp_upper_on_temp_setting`` is raised to the setpoint. An upper
@@ -56,8 +57,9 @@ Summary
        ended.
 
 All figures come from one NWP500, from its recorded status history
-(2025-12-28 to 2026-10-03) and from deliberate device tests between
-2026-09-19 and 2026-10-05. Dates and times are local.
+(2025-12-28 to 2026-10-03, and two starts on 2026-12-01 and 12-02) and
+from deliberate device tests between 2026-09-19 and 2026-10-05. Dates
+and times are local.
 
 
 The thermostat triggers
@@ -70,8 +72,8 @@ Outside a TOU window, both ``hp_lower_on_temp_setting`` and
 ``hp_upper_on_temp_setting`` read 104.9 degF at every setpoint in the
 history, from 107.6 to 149 degF. **The lower-tank trigger does not move
 with the setpoint.** In ``HEAT_PUMP``, though, it waits while the upper
-tank is at or above the setpoint, so a setpoint lowered to the upper tank
-holds it off (below).
+tank is well above the setpoint, so a setpoint lowered well below the
+upper tank holds it off (below).
 
 A recirculation run can reach this trigger without a tap opening. Where
 the loop returns into the cold inlet, a run into a stratified tank drops
@@ -280,15 +282,26 @@ Lowering the setpoint
   was in ``ENERGY_SAVER`` by then (the held mode had taken effect at
   21:00). ``HEAT_PUMP`` differs (next).
 * **In** ``HEAT_PUMP`` **a draw does not start it while the upper tank is
-  at or above the setpoint.** On 2026-10-03 an entry lowered the setpoint
+  well above the setpoint.** On 2026-10-03 an entry lowered the setpoint
   to 120.2 degF with the upper tank at 137.1 degF. Draws took the
   lower zone from 104.9 to 99.5 degF and nothing started in the
   4 h held, where 104 of 104 other crossings of its setting, each with
   the upper tank short, started within 30 s. On 2026-10-05, with no draw,
   the same entry held the compressor off for 3 h 59 min. The entries that
   restored the setpoint started it within 40 s.
+* **Nearer the setpoint it does not wait.** At the same 120.2 degF
+  setpoint, in ``HEAT_PUMP``: on 2026-12-01 the compressor started at
+  21:00:01, as a TOU window closed, with the upper tank at 122.2 degF
+  (2.0 degF above) and the lower at 75.2 degF; on 2026-12-02 it started at
+  07:00:45, outside any window, within the minute of the lower tank
+  crossing about 104.2 degF, with the upper tank about 126.5 degF (6.3 degF
+  above). So the wait needs a margin: it held at 14 degF above the
+  setpoint and started at 6.3. Where between them it lies is not
+  measured; the simulator holds the lower trigger from 9 degF above the
+  setpoint (``ControllerParams.lower_hold_margin_f``), and says
+  ``lower_trigger_held_uncertain`` where that moves a start.
 * **In** ``ENERGY_SAVER`` **the lower trigger also waits while the upper
-  tank is at or above the setpoint, and a draw releases it.** Before
+  tank is well above the setpoint, and a draw releases it.** Before
   that pump run, the lower zone had sat near 87 degF for 9 h 54 min,
   18 degF below its 104.9 degF setting, with the upper tank 11 to
   19 degF above the setpoint, and nothing started. The held Energy Saver
@@ -298,8 +311,14 @@ Lowering the setpoint
 To hold the heater off with the setpoint, put it **at or below the upper
 tank**: outside a window, none of 15 such lowerings started the
 compressor. Inside a window, none of 8 writes 2 degF or more below it
-did, and closer than that is not established. In ``HEAT_PUMP`` that holds
-through a draw; in ``ENERGY_SAVER`` a draw started the heater anyway.
+did, and closer than that is not established. That stops the write
+starting it. Through a draw, and through the lower tank's cooling to its
+setting, it holds in ``HEAT_PUMP`` only with the setpoint well below the
+upper tank: 14 degF below held, 6.3 degF below did not. In
+``ENERGY_SAVER`` a draw started the heater anyway. To hold it off
+whatever the tank, power it off with a reservation entry: the heater
+powered off at the entry's minute, kept its own setpoint, and the next
+entry turned it on again.
 
 
 In practice
@@ -307,7 +326,8 @@ In practice
 
 * **Treat every control write as a possible start.** That includes a
   restore, a setpoint lowered as a hold-off unless it is at or below the
-  upper tank, and a mode change to anything that heats.
+  upper tank (and, to outlast the lower tank's cooling to its setting,
+  well below it), and a mode change to anything that heats.
 * **Confirm by reading back, not by the command's return.** Read
   ``dhw_target_temperature_setting``, ``dhw_operation_setting`` and
   ``comp_use`` afterwards. Inside a TOU window a mode's read-back is
@@ -341,5 +361,5 @@ One unit, one household, one TOU schedule. The record mixes the
 manufacturer's app, test scripts and the device's own schedule, which is
 part of the finding: the device does not care who wrote. The mid-cycle
 and after-window results each come from a single run, and the
-``HEAT_PUMP`` hold-off from two, one with draws. The shoulder period was
-not tested.
+``HEAT_PUMP`` hold-off from two, one with draws; its margin is bracketed
+by two starts, not fitted. The shoulder period was not tested.

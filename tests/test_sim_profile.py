@@ -167,7 +167,12 @@ class TestTheSimulationRunsTheProfile:
         assert engine.HEATER_SETPOINT_MAX_F == heater.SETPOINT_MAX_F
         assert engine.SETPOINT_RESOLUTION_C == heater.SETPOINT_STEP
 
-    def test_a_write_into_an_unmodelled_mode_is_dropped(self) -> None:
+    def test_a_write_into_vacation_is_dropped_and_power_off_is_walked(
+        self,
+    ) -> None:
+        """A modelled mode is one the walk heats in. Of the two that
+        are not, a write into Vacation is dropped; one of Power Off is
+        the heater turned off at its instant."""
         from nwp500 import sim
 
         t0 = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
@@ -189,7 +194,9 @@ class TestTheSimulationRunsTheProfile:
             )
             result = sim.simulate(scenario, sim.site_example_params())
             dropped = "write_mode_not_modelled" in result.reasons
-            assert dropped is not m.modelled, m.name
+            assert dropped is (m.name == "vacation"), m.name
+            off = any(p.heating_disabled for p in result.points)
+            assert off is (m.name == "power_off"), m.name
 
 
 class TestAKeptRecovery:

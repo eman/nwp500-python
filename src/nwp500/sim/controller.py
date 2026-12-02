@@ -30,26 +30,27 @@ event at or after it, which is how they are observed.
 **The events** (``Event``): the walk begins (``Begins``,
 ``ElementWasOn``); a reservation entry fires (``EntryFires``); a direct
 setpoint or mode write (``RawWrites``, ``SetpointWrite``,
-``ModeWrite``); a TOU window opens or closes (``WindowOpens``,
-``WindowCloses``); the heater's own trigger, the lower zone through
-``hp_lower_on`` or the upper zone short at a window
-(``HeaterTrigger``, and ``TriggerDeferred`` for one inside the
-lockout); the upper zone at ``he_upper_on`` (``UpperRead``,
+``ModeWrite``), a Power Off among the modes (``POWER_OFF``); a TOU
+window opens or closes (``WindowOpens``, ``WindowCloses``); the heater's
+own trigger, the lower zone through ``hp_lower_on`` or the upper zone
+short at a window (``HeaterTrigger``, and ``TriggerDeferred`` for one
+inside the lockout); the upper zone at ``he_upper_on`` (``UpperRead``,
 ``UpperOnCrossed``); a recovery or an element run reaching its target
-(``RecoveryDone``, ``ElementCheck``); a start coming due
-(``StartDue``); the lockout, the start's hold or the dead time ending
-(``LockoutEnds``, ``StartHoldEnds``, ``DeadTimeEnds``); the heat pump
-leaving or re-entering its operating range (``HeatPumpAvailability``);
-the walk's end (``Horizon``).
+(``RecoveryDone``, ``ElementCheck``); a start coming due (``StartDue``);
+the lockout, the start's hold or the dead time ending (``LockoutEnds``,
+``StartHoldEnds``, ``DeadTimeEnds``); the heat pump leaving or
+re-entering its operating range (``HeatPumpAvailability``); the walk's
+end (``Horizon``).
 
 **The rules**, each a function below named for it, with its measurement:
 
 - **Its own triggers** (``sim/tou_triggers.py``): the lower zone
   reaching ``hp_lower_on``, held over a TOU window to its close, and the
   upper zone far short of the setpoint inside a window. In
-  ``heat_pump`` the lower trigger waits while the upper zone is at or
-  above the setpoint (a device test, 2026-10-03). A trigger inside the
-  restart lockout starts the compressor when the lockout ends.
+  ``heat_pump`` the lower trigger waits while the upper zone is
+  ``lower_hold_margin_f`` or more above the setpoint (a device test,
+  2026-10-03; ``ControllerParams``). A trigger inside the restart
+  lockout starts the compressor when the lockout ends.
 - **Starts caused by writes.** Outside a TOU window, a setpoint
   write leaving the upper zone below the new setpoint started the
   compressor in 118 of 120 writes, ``write_start_lag_s`` later
@@ -59,6 +60,11 @@ the walk's end (``Horizon``).
   off, one fires and turns the heater on (a device test, 2026-09-24),
   judged as a mode write out of power-off. On a heater that is on, one
   repeating its state starts nothing.
+- **Power Off**, an entry's or a direct write's, powers the heater off
+  at its instant (``_power_off``): what runs stops, the restart lockout
+  counting from there, and nothing starts until an entry turns it on
+  again. A Power Off entry keeps the heater's own setpoint, not the
+  entry's (a device test).
 - **The TOU cap**, judged at the recovery's end
   (``judge_cap``): one ending inside a window stops ``tou_cap_f``
   short of its target.
@@ -136,11 +142,22 @@ ELECTRIC_EXIT: frozenset[str] = frozenset({ENERGY_SAVER, HIGH_DEMAND})
 #: leaves.
 ELEMENT_DONE_F = 0.05
 
+#: A Power Off write or reservation entry, by the name the walk's
+#: records give it: not a mode the heater heats in, but the heater
+#: turned off (``_power_off``).
+POWER_OFF: Final = "power_off"
+#: What a write or an entry names: a mode, or Power Off.
+WrittenMode = HeaterMode | Literal["power_off"]
+
 #: The reason a recovery capped short of its target carries.
 TOU_CAP_PROJECTED = "tou_cap_projected"
 #: A reservation entry turned a powered-off heater on: seen in two device
 #: runs, with what follows judged as a mode write (``_entry_fires``).
 POWERED_ON_BY_ENTRY = "powered_on_by_entry"
+#: A Power Off took effect inside a TOU window, at its instant: the
+#: window holds an entry's mode to its close, and nothing has shown
+#: whether it holds a Power Off (``_power_off``).
+POWER_OFF_IN_WINDOW_UNOBSERVED = "power_off_in_window_unobserved"
 #: The heat pump was outside its operating range
 #: (``ControllerParams.hp_air_range_f``, ``hp_water_range_f``) in the walk.
 HEAT_PUMP_UNAVAILABLE = "heat_pump_unavailable"
@@ -176,7 +193,14 @@ ElementTrigger = Literal[
     "heat_pump_available",
 ]
 StopReason = Literal[
-    "target", "cap", "write", "mode", "heat_pump", "envelope", "horizon"
+    "target",
+    "cap",
+    "write",
+    "mode",
+    "power",
+    "heat_pump",
+    "envelope",
+    "horizon",
 ]
 #: How a mode interval ended: a write, the heater dropping the mode at a
 #: window, or the horizon.
@@ -299,6 +323,9 @@ class State:
     element: Element = field(default_factory=Element)
     #: A powered-off heater an entry has turned on (``_entry_fires``).
     powered_on: bool = False
+    #: Powered off partway through the walk, by a Power Off write or
+    #: entry (``_power_off``), until an entry turns it on again.
+    powered_off: bool = False
     #: The heat pump inside its operating range
     #: (``HeatPumpAvailability``): outside it, it does not run.
     hp_available: bool = True
@@ -313,12 +340,15 @@ class Settings:
     hp_lower_on_f: float | None
     #: The TOU windows in force: the device's, while its switch is on.
     tou_windows: tuple[Window, ...] = ()
-    #: VACATION or POWER_OFF: nothing starts. In Vacation the device
-    #: skips each entry as its minute passes, and does not run it late
-    #: (a device test, 2026-09-24); powered off (``powered_off``) an
-    #: entry fires and turns the heater on (the same test, two runs).
+    #: VACATION or POWER_OFF at the walk's start: nothing starts. In
+    #: Vacation the device skips each entry as its minute passes, and
+    #: does not run it late (a device test, 2026-09-24); powered off
+    #: (``powered_off``) an entry fires and turns the heater on (the
+    #: same test, two runs). A Power Off later in the walk is the
+    #: state's (``State.powered_off``).
     heating_disabled: bool = False
-    #: The heater is powered off, which is why heating is disabled.
+    #: The heater is powered off at the walk's start, which is why
+    #: heating is disabled.
     powered_off: bool = False
     #: The elements' thresholds and dead time.
     element: ElementParams = field(default_factory=ElementParams)
@@ -394,17 +424,18 @@ class EntryFires(Event):
     caller's handle for it, carried to ``EntryFired``/``EntrySkipped``."""
 
     setpoint_f: float | None
-    mode: HeaterMode | None
+    mode: WrittenMode | None
     serves: str | None = None
     ref: int = 0
 
 
 @dataclass(frozen=True)
 class Written:
-    """A direct write as it was made: a setpoint, a mode, or both."""
+    """A direct write as it was made: a setpoint, a mode (Power Off
+    among them), or both."""
 
     setpoint_f: float | None
-    mode: HeaterMode | None
+    mode: WrittenMode | None
     serves: str | None = None
 
 
@@ -424,14 +455,15 @@ class SetpointWrite(Event):
     setpoint_f: float
     serves: str | None = None
     mode_follows: bool = False
-    mode: HeaterMode | None = None
+    mode: WrittenMode | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class ModeWrite(Event):
-    """A direct mode write, or an entry's (``owner``)."""
+    """A direct mode write, or an entry's (``owner``); Power Off among
+    them (``POWER_OFF``)."""
 
-    mode: HeaterMode
+    mode: WrittenMode
     owner: Owner
     serves: str | None = None
 
@@ -609,10 +641,11 @@ class ModeSet:
 
 @dataclass(frozen=True)
 class RecordModeWrite:
-    """A mode write to record, whether or not it took."""
+    """A mode write to record, whether or not it took: Power Off among
+    them."""
 
     at: datetime
-    mode: HeaterMode
+    mode: WrittenMode
     owner: Owner
     serves: str | None
 
@@ -669,7 +702,7 @@ class RecordWrite:
 
     at: datetime
     setpoint_f: float
-    mode: HeaterMode | None
+    mode: WrittenMode | None
     serves: str | None
 
 
@@ -713,11 +746,18 @@ def heats_as(state: State) -> HeaterMode:
     return state.mode.in_force if state.hp_available else ELECTRIC
 
 
+def powered_off(state: State, settings: Settings) -> bool:
+    """Whether the heater is powered off now: by a Power Off in the walk
+    (``State.powered_off``), or from the walk's start with no entry
+    having turned it on since."""
+    return state.powered_off or (settings.powered_off and not state.powered_on)
+
+
 def disabled(state: State, settings: Settings) -> bool:
-    """Whether heating is disabled now: Vacation, or powered off with no
-    entry having turned the heater on."""
-    return settings.heating_disabled and not (
-        settings.powered_off and state.powered_on
+    """Whether heating is disabled now: Vacation, or powered off
+    (``powered_off``)."""
+    return powered_off(state, settings) or (
+        settings.heating_disabled and not settings.powered_off
     )
 
 
@@ -1317,21 +1357,23 @@ def _setpoint(
         s.pend(None)
 
 
-def _holds(s: _Step, mode: HeaterMode, owner: Owner) -> bool:
+def _holds(s: _Step, mode: WrittenMode, owner: Owner) -> bool:
     """Whether a write of ``mode`` now is held to the window's end
     (``_mode_write``): inside a TOU window, a mode not in force that an
-    entry writes, or an element mode a direct write names."""
+    entry writes, or an element mode a direct write names. A Power Off
+    is not (``_power_off``)."""
     return (
-        mode != s.mode
+        mode != POWER_OFF
+        and mode != s.mode
         and (owner != "raw" or mode in ELEMENT_MODES)
         and s.in_tou()
     )
 
 
-def _takes(s: _Step, mode: HeaterMode, owner: Owner) -> bool:
+def _takes(s: _Step, mode: WrittenMode, owner: Owner) -> bool:
     """Whether a write of ``mode`` now changes the mode in force at
     once: not to the mode in force, not held, not while heating is
-    disabled."""
+    disabled. A Power Off takes whenever heating is not disabled."""
     return not s.disabled and mode != s.mode and not _holds(s, mode, owner)
 
 
@@ -1402,6 +1444,42 @@ def _mode_write(
             s.pend(_write_start(s, serves))
         return
     _apply_mode(s, ref, mode, serves, afresh=afresh)
+
+
+def _power_off(s: _Step, owner: Owner, serves: str | None) -> None:
+    """A Power Off, an entry's or a direct write's: the heater powers
+    off at once. On the heater tested, a Power Off entry powered it off
+    at its minute, it kept its own setpoint rather than the entry's, and
+    the next entry turned it on again (``_entry_fires``). Inside a TOU
+    window it is taken at its instant too, which nothing has shown
+    (``POWER_OFF_IN_WINDOW_UNOBSERVED``).
+
+    A running compressor stops, the restart lockout counting from here
+    as it does from a walk that starts powered off; a running element
+    stops, its heat already on its way still reaching the water; a
+    start pending is dropped. A mode write held in a window stays held.
+    The tank coasts on, losing heat at the standby rate, and nothing
+    starts while it is off (``disabled``).
+
+    In Vacation it is recorded and takes nothing, as any write out of
+    Vacation; powered off already, it takes and changes nothing."""
+    ref = s.state.mode.recorded
+    s.modes(recorded=ref + 1)
+    s.act(RecordModeWrite(s.at, POWER_OFF, owner, serves))
+    off = powered_off(s.state, s.settings)
+    if s.disabled and not off:
+        return
+    s.act(ModeTook(ref, s.at))
+    if off:
+        return
+    if s.in_tou():
+        s.note(POWER_OFF_IN_WINDOW_UNOBSERVED)
+    s.pend(None)
+    if s.state.compressor.running:
+        _stop_compressor(s, "power")
+    if s.state.element.running:
+        _stop_element(s, "power")
+    s.state = replace(s.state, powered_off=True)
 
 
 def _apply_mode(
@@ -1497,31 +1575,41 @@ def _entry_fires(s: _Step, ev: EntryFires) -> None:
     and does not run it late (a device test, 2026-09-24). Powered off it
     fires and turns the heater on, in the entry's mode (the same test,
     two runs): a mode write out of ``power_off``, the entry's or, with
-    none, the heater's, judged by the mode write's rules. What a
+    none, the heater's, judged by the mode write's rules, the lower
+    trigger's hold among them (``trigger_ahead``). That is so whether
+    the walk began powered off or a Power Off came in it. What a
     powered-off heater does with an entry that names no mode, or inside
-    a TOU window, is unobserved."""
-    powering_on = s.disabled and s.settings.powered_off
-    if s.disabled and not powering_on:
+    a TOU window, is unobserved.
+
+    A Power Off entry powers the heater off and keeps its setpoint
+    (``_power_off``); on a heater powered off already it fires and
+    changes nothing."""
+    off = powered_off(s.state, s.settings)
+    if s.disabled and not off:
         s.act(EntrySkipped(ev.ref))
         return
     s.act(EntryFired(ev.ref))
+    mode = ev.mode
+    if mode == POWER_OFF:
+        if not off:
+            _power_off(s, "plan", ev.serves)
+        return
+    powering_on = off
     if powering_on:
-        s.state = replace(s.state, powered_on=True)
+        s.state = replace(s.state, powered_on=True, powered_off=False)
         s.note(POWERED_ON_BY_ENTRY)
     changes_mode = powering_on or (
-        ev.mode is not None and ev.mode != s.state.mode.commanded
+        mode is not None and mode != s.state.mode.commanded
     )
     # The new mode decides only when it takes now.
-    follows = powering_on or (
-        ev.mode is not None and _takes(s, ev.mode, "plan")
-    )
+    follows = powering_on or (mode is not None and _takes(s, mode, "plan"))
     value = ev.setpoint_f
     if value is not None and abs(value - s.sp) > 1e-6:
         _setpoint(s, value, ev.serves, mode_follows=follows)
     if changes_mode:
         _mode_write(
             s,
-            ev.mode or s.state.mode.commanded,
+            mode or s.state.mode.commanded,
             "plan",
             ev.serves,
             afresh=powering_on,
@@ -1534,7 +1622,8 @@ def _raw_writes(s: _Step, ev: RawWrites) -> None:
     both or they were listed apart in any order (the entry's order). The
     device's own order at one instant is unmeasured (no mode and
     setpoint write on the record share an instant; the three pairs
-    17-67 ms apart come in either order)."""
+    17-67 ms apart come in either order). A Power Off among the modes
+    takes at once (``_power_off``)."""
     # A mode the writes change at once decides; a held one does not.
     follows = any(
         w.mode is not None and _takes(s, w.mode, "raw") for w in ev.writes
@@ -1573,7 +1662,11 @@ def _setpoint_write(s: _Step, ev: SetpointWrite) -> None:
 
 
 def _mode_write_event(s: _Step, ev: ModeWrite) -> None:
-    _mode_write(s, ev.mode, ev.owner, ev.serves)
+    mode = ev.mode
+    if mode == POWER_OFF:
+        _power_off(s, ev.owner, ev.serves)
+        return
+    _mode_write(s, mode, ev.owner, ev.serves)
 
 
 def _window_opens(s: _Step, ev: WindowOpens) -> None:
@@ -1897,9 +1990,10 @@ def trigger_ahead(
         windows=settings.tou_windows,
         setpoint_f=state.setpoint_f,
         mode=state.mode.in_force,
+        hold_margin_f=params.lower_hold_margin_f,
     )
-    # The lower trigger held by an upper zone at or above the setpoint
-    # rests on one device run.
+    # The lower trigger held by an upper zone well above the setpoint
+    # rests on two days, its margin on a bracket.
     notes = (LOWER_TRIGGER_HELD,) if held else ()
     if (
         not elements
@@ -1931,6 +2025,7 @@ def trigger_ahead(
             windows=settings.tou_windows,
             setpoint_f=state.setpoint_f,
             mode=state.mode.in_force,
+            hold_margin_f=params.lower_hold_margin_f,
         )
     if at is not None and elements:
         # The elements answer the call, with no lockout to wait out,

@@ -604,6 +604,9 @@ Important Notes
 * Reservations execute while the device is powered off: in two runs of
   a device test (2026-09-24) an entry fired with the heater powered off
   and turned it on, in the entry's mode.
+* A Power Off entry powers the heater off at its minute. The heater
+  keeps its own setpoint, not the entry's, and the next entry turns it
+  on again.
 * Reservations persist through power cycles and internet outages.
 * Reservations are suspended when vacation mode is active, and an entry
   skipped in vacation is not run late when it ends.

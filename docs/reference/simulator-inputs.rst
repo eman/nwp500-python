@@ -189,7 +189,9 @@ Built by ``sim_adapters.heater_state(status)``.
        are the resume's. A setpoint or mode other than
        ``end_settings``' is a write at the start. Into or out of
        Vacation or Power Off, the walk starts afresh and ``reasons``
-       says ``resume_dropped_heating_disabled_changed``.
+       says ``resume_dropped_heating_disabled_changed``. A walk that a
+       Power Off entry or write left powered off ends in Power Off
+       (6), and goes on from there powered off, in the mode it had.
 
 
 Settings: ``Settings``
@@ -366,9 +368,26 @@ that disagrees with ``enable`` is refused.
 An entry fires in its minute on each day its mask names, setting the
 mode and the setpoint. Its ``mode`` is a ``ReservationMode``: 1-4 are
 the operation modes of the same ids and 5 is Power Off (there is no
-Vacation entry). An entry in Power Off, or with any id other than 1-4,
-is not modelled: it is left out, with ``reservation_mode_not_modelled``
-in ``reasons``.
+Vacation entry). An entry with any other id is not modelled: it is left
+out, with ``reservation_mode_not_modelled`` in ``reasons``.
+
+.. _Power Off entries:
+
+**Power Off entries.** A Power Off entry powers the heater off at its
+minute, and the heater keeps its own setpoint, not the entry's: on the
+heater tested it did both, and the next entry turned it on again. The
+walk does the same. A compressor or element running then stops (its
+``stop`` is ``power``), the restart lockout counting from there; the tank
+coasts on, losing heat at the standby rate and taking its draws, and
+nothing starts until an entry turns the heater on, which is judged as a
+mode write out of Power Off (``powered_on_by_entry``). The entry is in
+``writes`` with ``mode`` ``power_off`` and no setpoint, and in
+``mode_writes``; the points while it is off have ``heating_disabled``.
+Inside a TOU window it is taken at its minute too, where an entry's mode
+is held to the window's close: that has not been seen, and ``reasons``
+says ``power_off_in_window_unobserved``. In Vacation it is skipped, as
+every entry is; on a heater powered off already it fires and changes
+nothing.
 
 A ``TouPeriod`` is one price period: ``season`` and ``week`` masks,
 ``start_hour``:``start_minute`` to ``end_hour``:``end_minute`` (the end
@@ -494,8 +513,14 @@ heater does on its own.
        mode or both, at an instant inside the span. ``id`` names it in
        the result. Its setpoint is taken as the device will hold it, to
        the nearest half degree Celsius (146 degF is held as 146.3). A
-       write to Vacation or Power Off is not modelled and is dropped
-       whole, setpoint included (``write_mode_not_modelled``).
+       write to Vacation is not modelled and is dropped whole, setpoint
+       included (``write_mode_not_modelled``). A write of Power Off (6)
+       is the heater turned off at its instant, as a Power Off entry
+       does (`Power Off entries`_), its setpoint, if it has one,
+       applying first; ``writes`` cannot turn it on again, an entry
+       can. It stands for the heater's power command, not the device's
+       mode command carrying 6, which on the unit tested set Energy
+       Saver.
    * - ``reservations``
      - None
      - A reservation schedule written at the start, replacing the
@@ -1043,6 +1068,17 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        0.1 degC probe step past it, as a recovery reaching its setpoint
        ends with the probe 0.5-2 degF over it. Both stop at the
        threshold in the simulator.
+   * - ``controller.lower_hold_margin_f``
+     - 9.0 degF
+     - Bracketed, not fitted. In ``HEAT_PUMP`` and ``ENERGY_SAVER`` the
+       heater's own lower trigger waits while the upper zone is this far
+       or more above the setpoint, outside a TOU window and at its
+       close. Held at 14.04 degF above in ``HEAT_PUMP`` (2026-10-03, the
+       lower zone falling to 99.5 degF) and 11 to 19 degF in
+       ``ENERGY_SAVER`` (2026-09-21); started at 2.0 degF above as a
+       window closed (2026-12-01) and 6.3 degF above outside one
+       (2026-12-02), both in ``HEAT_PUMP`` at 120.2 degF
+       (:doc:`/explanation/what-starts-a-recovery`).
    * - ``controller.hp_air_range_f``, ``controller.hp_water_range_f``
      - 41-113 degF, 50-149 degF
      - The heat pump's operating range, from the user's manual
@@ -1239,8 +1275,11 @@ The ones about inputs and parameters:
      - The heater is in a TOU window now (an unknown marker counts as
        in force): an element mode write may not take.
    * - ``lower_trigger_held_uncertain``
-     - The lower trigger was held (the upper zone at the setpoint, or a
-       window), which moved or dropped a start.
+     - The lower trigger was held (the upper zone
+       ``controller.lower_hold_margin_f`` or more above the setpoint, or
+       a window), which moved or dropped a start: the holds rest on two
+       days, the margin is bracketed, not fitted, and the release is
+       assumed.
    * - ``lower_trigger_at_setpoint``
      - ``Settings.hp_lower_on_f`` is at or over the setpoint, so the
        compressor's lower trigger read at the setpoint instead: over it,
@@ -1253,8 +1292,13 @@ The ones about inputs and parameters:
    * - ``draw_out_of_domain``
      - A draw lies outside the range the draw terms were fitted over.
    * - ``write_mode_not_modelled``, ``reservation_mode_not_modelled``
-     - A write into Vacation or Power Off, or a reservation in Power Off
-       (or a mode id other than 1-4), was left out.
+     - A write into Vacation, or a reservation with a mode id other than
+       1-5, was left out.
+   * - ``power_off_in_window_unobserved``
+     - A Power Off entry or write was taken at its instant inside a TOU
+       window, where an entry's mode is held to the window's close:
+       whether the window holds a Power Off has not been seen
+       (`Power Off entries`_).
    * - ``vacation_not_modelled``, ``power_not_modelled``
      - A ``vacation`` command whose return falls inside the span (or
        given to a heater in Power Off), or ``power`` on given to a heater
@@ -1323,9 +1367,9 @@ The ones about the heater's own rules, each resting on the device runs
        an element mode's entry.
    * - ``resume_dropped_heating_disabled_changed``
      - ``HeaterState.resume`` was not gone on from: the scenario is in
-       Vacation or Power Off and the walk that left it was not, or the
-       other way round, a write the simulation holds no rule for. The
-       walk starts from the tank and the history.
+       Vacation or Power Off and the walk that left it did not end so,
+       or the other way round, a write the simulation holds no rule for.
+       The walk starts from the tank and the history.
    * - ``element_mode_dropped_projected``
      - A TOU window's opening dropped an element mode to Heat Pump.
    * - ``write_start_uncertain``

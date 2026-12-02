@@ -341,8 +341,9 @@ class Trace:
     #: when it does not before the end, or without settings.
     starts_at: datetime | None = None
     trigger: str | None = None
-    #: The lower trigger was held (the upper zone at the setpoint, or a
-    #: TOU window), which moved or dropped the start.
+    #: The lower trigger was held (the upper zone
+    #: ``ControllerParams.lower_hold_margin_f`` or more above the
+    #: setpoint, or a TOU window), which moved or dropped the start.
     start_held: bool = False
     #: The lower zone at the end less ``hp_lower_on``, °F: how far above
     #: its start threshold the coast leaves it (the elements', in

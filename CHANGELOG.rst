@@ -5,6 +5,36 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **The simulator walks a Power Off partway through.** A reservation
+  entry in Power Off (``ReservationMode`` 5) or a write of Power Off
+  (``Write(mode=6)``) powers the heater off at its minute, as the heater
+  tested did: a running compressor or element stops (``stop`` is
+  ``power``), the restart lockout counting from there; the heater keeps
+  its own setpoint; the tank coasts at the standby rate through its
+  draws; and the next entry turns it on, judged as a mode write out of
+  Power Off (``powered_on_by_entry``). Inside a TOU window it is taken
+  at its minute too, and ``reasons`` says
+  ``power_off_in_window_unobserved``. A walk left powered off ends in
+  Power Off and goes on from there through ``end_state``. Neither is
+  ``write_mode_not_modelled`` or ``reservation_mode_not_modelled`` any
+  more; Vacation writes, and entry ids other than 1-5, still are.
+
+Changed
+-------
+
+- **The lower-trigger hold needs a margin.** In Heat Pump and Energy
+  Saver the heater's own lower trigger waits only while the upper zone
+  is ``ControllerParams.lower_hold_margin_f`` (9.0 degF) or more above
+  the setpoint, not at or above it: at a 120.2 degF setpoint the heater
+  started at 2.0 degF above as a TOU window closed and at 6.3 degF above
+  outside one, and held at 11 degF above and more. The margin is
+  bracketed, not fitted. It applies outside a window, at a window's
+  close, after an entry powers the heater on, and in ``sim.margins``. A
+  params document without it takes the default.
+
 Version 9.14.1 (2026-11-30)
 ===========================
 

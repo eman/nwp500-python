@@ -520,6 +520,7 @@ What a result holds:
    ``running`` (it was already heating at the start). ``source`` is
    ``compressor`` or ``element``. ``stop`` is ``target``, ``cap`` (the
    TOU cap ended it, and ``capped`` is true), ``write``, ``mode``,
+   ``power`` (a Power Off entry or write powered the heater off),
    ``heat_pump`` (an element heating in the heat pump's place, which the
    heat pump took back), ``envelope`` (the heat pump left its operating
    range) or ``horizon``. ``input_wh`` is its electricity.
@@ -607,10 +608,14 @@ entry as ``build_reservation_entry`` builds one for the device
 (:doc:`schedule-operation`), with the same range check.
 
 A heater already in Vacation or Power Off starts no heating. A write
-that switches to either, or a reservation that powers the heater off,
-is not modelled: it is left out, and ``reasons`` says so (``write_mode_not_modelled``,
-``reservation_mode_not_modelled``). ``input_wh`` is None when an
-interval's energy could not be priced.
+into Vacation is not modelled: it is left out, and ``reasons`` says so
+(``write_mode_not_modelled``), as does an entry with a mode id other
+than 1-5 (``reservation_mode_not_modelled``). A Power Off write or
+entry powers the heater off at its instant: what runs stops (``stop``
+``power``), the heater keeps its own setpoint, and the tank coasts until
+an entry turns it on (:doc:`/reference/simulator-inputs`, "Power Off
+entries"). ``input_wh`` is None when an interval's energy could not be
+priced.
 
 Reservation entries can be given as the device holds them. Pass the
 list read with ``request_reservations`` (``schedule.reservation``), or
@@ -1628,7 +1633,8 @@ the tank's volume. ``feature`` (a ``DeviceFeature``) gives the device's
 own setpoint range, kept within the 104.9 to 149.9 degF the simulation
 runs; without it the range is 104.9 to 149.9 degF.
 Vacation and Power Off are listed with ``modelled`` false: a write into
-either is dropped from the walk (``write_mode_not_modelled``).
+Vacation is dropped from the walk (``write_mode_not_modelled``), and one
+of Power Off powers the heater off at its instant.
 ``profile.revision`` changes only when one of those facts changes, so
 re-read the profile when the revision moves. A client without the
 ``sim`` extra builds the same profile, less the tank and the depletion

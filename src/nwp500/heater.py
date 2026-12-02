@@ -3,10 +3,11 @@ may carry, and the facts it is checked against.
 
 - **The modes** (``MODES``): every operation mode the device takes, by
   the short name a plan uses, with its ``DhwOperationSetting`` code,
-  the energy sources it heats with, and whether the simulation models
-  it. Vacation and Power Off are listed with no sources and
-  ``modelled`` false: a plan may carry them, and the simulation drops a
-  write into either (``write_mode_not_modelled``).
+  the energy sources it heats with, and whether the simulation heats
+  in it. Vacation and Power Off are listed with no sources and
+  ``modelled`` false: a plan may carry them; the simulation drops a
+  write into Vacation (``write_mode_not_modelled``), and walks one of
+  Power Off as the heater powered off at its instant.
 - **The setpoint range** is the device's own, read from its features
   (``DeviceFeature.dhw_temperature_min_raw`` and ``_max_raw``), or
   104.9-149.9 °F, the NWP500's, without them. The device holds a
@@ -52,8 +53,10 @@ class ProfileMode:
     #: The energy sources it heats with, in the order of ``SOURCES``;
     #: none for a mode that does not heat.
     sources: tuple[str, ...]
-    #: Whether the simulation models it. A write into a mode it does
-    #: not model is dropped from a walk (``write_mode_not_modelled``).
+    #: Whether the simulation heats in it. Of the two it does not, a
+    #: write into Vacation is dropped from a walk
+    #: (``write_mode_not_modelled``), and one of Power Off powers the
+    #: walk's heater off at its instant.
     modelled: bool
 
 
@@ -258,7 +261,7 @@ class HeaterProfile:
 
     @property
     def modelled_names(self) -> frozenset[str]:
-        """The names of the modes the simulation models."""
+        """The names of the modes the simulation heats in."""
         return frozenset(m.name for m in self.modes if m.modelled)
 
     def mode(self, name: str) -> ProfileMode | None:

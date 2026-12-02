@@ -322,6 +322,59 @@ class TestTheCompressor:
         assert ahead is not None and ahead.trigger == "lower"
         assert ahead.trigger_at == at(20)
 
+    def test_the_lower_trigger_waits_only_at_the_margin_or_more_above(
+        self,
+    ) -> None:
+        """Starts in heat_pump at 120.2 °F with the upper zone +2.0 °F
+        (a TOU window's close, 2026-12-01) and +6.3 °F (2026-12-02),
+        holds at +14.04 (2026-10-03) and +11-19 in energy_saver
+        (2026-09-21): it holds while the upper zone is
+        ``lower_hold_margin_f`` or more above the setpoint, and starts as
+        a coast takes it nearer (the release is assumed)."""
+        m = P.lower_hold_margin_f
+        st = fresh(setpoint=120.2)
+        for above, starts in ((2.0, True), (6.3, True), (m, False)):
+            coast = [(T0, 120.2 + above, 104.0), (at(10), 120.2 + above, 103.0)]
+            ahead, found = trigger_ahead(st, settings(), P, coast, [], T0)
+            assert (ahead is not None) is starts, above
+            assert found == (() if starts else (LOWER_TRIGGER_HELD,))
+        falling = [
+            (T0, 120.2 + m + 1.0, 104.0),
+            (at(10), 120.2 + m - 1.0, 103.0),
+        ]
+        ahead, found = trigger_ahead(st, settings(), P, falling, [], T0)
+        assert ahead is not None and found == (LOWER_TRIGGER_HELD,)
+        assert ahead.trigger_at == at(5)
+        # The margin is the parameters': a narrower one holds +6.3 too.
+        narrow = replace(P, lower_hold_margin_f=6.0)
+        near = [(T0, 126.5, 104.0), (at(10), 126.5, 103.0)]
+        assert trigger_ahead(st, settings(), narrow, near, [], T0)[0] is None
+
+    @pytest.mark.parametrize(("above", "starts"), [(6.3, True), (14.0, False)])
+    def test_the_margin_holds_after_an_entry_powers_it_on(
+        self, above: float, starts: bool
+    ) -> None:
+        """Turned on by an entry with the lower zone under its setting
+        and the upper zone above the setpoint, the write starts nothing;
+        the heater's own lower trigger waits only past the margin."""
+        on, acts = step(
+            fresh(setpoint=120.2),
+            EntryFires(
+                at=T0,
+                tank=tank(120.2 + above, 100.0),
+                setpoint_f=120.2,
+                mode="heat_pump",
+            ),
+            settings(powered_off=True),
+        )
+        assert Note(POWERED_ON_BY_ENTRY) in acts
+        assert on.compressor.pending is None
+        coast = [(T0, 120.2 + above, 100.0), (at(10), 120.2 + above, 99.5)]
+        ahead, _ = trigger_ahead(
+            on, settings(powered_off=True), P, coast, [], T0
+        )
+        assert (ahead is not None) is starts
+
     @pytest.mark.parametrize(
         ("before", "after", "starts"),
         [(108.0, 107.0, False), (108.0, 103.0, True), (103.0, 103.0, False)],
@@ -818,6 +871,185 @@ class TestEntries:
         assert controller.disabled(
             replace(fresh(), powered_on=True), settings(disabled=True)
         )
+
+    def test_a_power_off_entry_powers_the_heater_off_at_its_minute(
+        self,
+    ) -> None:
+        """On the heater tested, a Power Off entry powered it off at its
+        minute and it kept its own setpoint, not the entry's. What ran
+        stops, the restart lockout counting from there as from a walk
+        that starts powered off, and a start pending is dropped."""
+        st = running(fresh())
+        st = replace(
+            st,
+            compressor=replace(st.compressor, pending=Start(at(9), "write")),
+        )
+        off, acts = step(
+            st,
+            EntryFires(
+                at=at(5),
+                tank=tank(120, 100),
+                setpoint_f=110.0,
+                mode=controller.POWER_OFF,
+                ref=2,
+            ),
+        )
+        assert acts[0] == EntryFired(2)
+        assert of(acts, RecordModeWrite) == [
+            RecordModeWrite(at(5), controller.POWER_OFF, "plan", None)
+        ]
+        assert of(acts, ModeTook) == [ModeTook(0, at(5))]
+        assert of(acts, StopCompressor) == [StopCompressor(at(5), "power")]
+        assert not of(acts, SetpointSet)
+        assert off.setpoint_f == 140.0
+        assert off.powered_off and controller.disabled(off, settings())
+        assert off.compressor.last_stop == at(5)
+        assert off.compressor.phase == "locked_out"
+        assert off.compressor.pending is None
+        # Nothing starts while it is off: not its own trigger, nor a
+        # write.
+        coast = [(at(5), 120.0, 100.0), (at(60), 118.0, 95.0)]
+        assert trigger_ahead(off, settings(), P, coast, [], at(5)) == (
+            None,
+            (),
+        )
+        _, acts = step(
+            off, SetpointWrite(at=at(10), tank=tank(119, 99), setpoint_f=145.0)
+        )
+        assert not of(acts, StartCompressor)
+
+    def test_a_power_off_stops_a_running_element(self) -> None:
+        st = element_on("energy_saver", upper=120.0)
+        off, acts = step(
+            st,
+            ModeWrite(
+                at=at(1),
+                tank=tank(121, 120),
+                mode=controller.POWER_OFF,
+                owner="raw",
+            ),
+        )
+        assert of(acts, StopElement) == [StopElement(at(1), "power")]
+        assert not off.element.running and off.powered_off
+
+    def test_the_next_entry_turns_it_on_again(self) -> None:
+        """The next entry turned the heater on again, as one turns on a
+        heater that starts the walk powered off: a mode write out of
+        power-off, which with the tank short starts the compressor."""
+        off, _ = step(
+            fresh(),
+            ModeWrite(
+                at=at(0),
+                tank=tank(130, 120),
+                mode=controller.POWER_OFF,
+                owner="raw",
+            ),
+        )
+        assert off.powered_off
+        on, acts = step(
+            off,
+            EntryFires(
+                at=at(30),
+                tank=tank(120, 100),
+                setpoint_f=140.0,
+                mode="heat_pump",
+                ref=0,
+            ),
+        )
+        assert acts[0] == EntryFired(0)
+        assert Note(POWERED_ON_BY_ENTRY) in acts
+        assert not on.powered_off and not controller.disabled(on, settings())
+        assert on.compressor.pending is not None
+        # Another Power Off turns it off again; one while off changes
+        # nothing.
+        again, _ = step(
+            on,
+            EntryFires(
+                at=at(40),
+                tank=tank(120, 100),
+                setpoint_f=140.0,
+                mode=controller.POWER_OFF,
+            ),
+        )
+        assert controller.disabled(again, settings())
+        same, acts = step(
+            again,
+            EntryFires(
+                at=at(50),
+                tank=tank(120, 100),
+                setpoint_f=140.0,
+                mode=controller.POWER_OFF,
+            ),
+        )
+        assert of(acts, EntryFired) and not of(acts, RecordModeWrite)
+        assert same == again
+
+    def test_a_power_off_in_vacation_takes_nothing(self) -> None:
+        """Vacation skips an entry, Power Off's too; a direct Power Off
+        is recorded and takes nothing, as any write out of Vacation."""
+        s = settings(disabled=True)
+        _, acts = step(
+            fresh(),
+            EntryFires(
+                at=T0,
+                tank=tank(120, 100),
+                setpoint_f=None,
+                mode=controller.POWER_OFF,
+                ref=1,
+            ),
+            s,
+        )
+        assert acts == (EntrySkipped(1),)
+        st, acts = step(
+            fresh(),
+            ModeWrite(
+                at=T0,
+                tank=tank(120, 100),
+                mode=controller.POWER_OFF,
+                owner="raw",
+            ),
+            s,
+        )
+        assert of(acts, RecordModeWrite) and not of(acts, ModeTook)
+        assert not st.powered_off
+
+    def test_a_power_off_in_a_window_takes_at_its_minute(self) -> None:
+        """An entry's mode is held to a window's close; a Power Off is
+        taken at its minute, which nothing has shown inside a window."""
+        s = settings(windows=[WINDOW])
+        off, acts = step(
+            running(fresh(), s=s),
+            EntryFires(
+                at=at(5),
+                tank=tank(120, 100),
+                setpoint_f=140.0,
+                mode=controller.POWER_OFF,
+            ),
+            s,
+        )
+        assert not of(acts, ModeHeld)
+        assert of(acts, StopCompressor) == [StopCompressor(at(5), "power")]
+        assert controller.POWER_OFF_IN_WINDOW_UNOBSERVED in notes(acts)
+        assert off.powered_off and off.mode.held is None
+
+    def test_a_direct_power_off_lands_after_the_setpoints(self) -> None:
+        """Writes at one instant: the setpoint first, then the Power Off,
+        which takes at once, so the setpoint's write starts nothing."""
+        st, acts = step(
+            fresh(),
+            RawWrites(
+                at=T0,
+                tank=tank(120, 100),
+                writes=(Written(145.0, controller.POWER_OFF, "w"),),
+            ),
+        )
+        events = [a.event for a in of(acts, Then)]
+        assert [type(e) for e in events] == [SetpointWrite, ModeWrite]
+        assert isinstance(events[0], SetpointWrite) and events[0].mode_follows
+        for e in events:
+            st, _ = step(st, replace(e, tank=tank(120, 100)))
+        assert st.setpoint_f == 145.0
+        assert st.powered_off and st.compressor.pending is None
 
 
 # ── Mode writes ──────────────────────────────────────────
