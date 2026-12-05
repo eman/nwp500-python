@@ -399,15 +399,15 @@ class TestTheCompressor:
         ("upper", "lower", "starts"),
         [(118.2, 118.6, False), (129.0, 118.2, False), (123.6, 113.7, True)],
     )
+    @pytest.mark.parametrize("before", [140.9, 110.0])
     def test_a_power_on_decides_over_its_entrys_setpoint(
-        self, upper: float, lower: float, starts: bool
+        self, upper: float, lower: float, starts: bool, before: float
     ) -> None:
-        """An entry that powers the heater on and lowers its setpoint at
-        once: the power-on's rule decides, so a start the lowering would
-        set going alone does not stand where the power-on starts
-        nothing."""
-        on, _ = step(
-            fresh(setpoint=140.9),
+        """An entry that powers the heater on and lowers or raises its
+        setpoint at once: the power-on's rule decides the start and its
+        notes, not the setpoint write's."""
+        on, acts = step(
+            fresh(setpoint=before),
             EntryFires(
                 at=T0,
                 tank=tank(upper, lower),
@@ -418,6 +418,7 @@ class TestTheCompressor:
         )
         assert on.setpoint_f == 120.2
         assert (on.compressor.pending is not None) is starts
+        assert "write_start_uncertain" not in notes(acts)
 
     def test_a_power_on_after_a_power_off_is_judged_so_too(self) -> None:
         """The same after a Power Off in the walk: the hold the heater

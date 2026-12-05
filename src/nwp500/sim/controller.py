@@ -1328,7 +1328,12 @@ def _element_entry(s: _Step, start: Start, *, later: bool = False) -> None:
 
 
 def _setpoint(
-    s: _Step, value: float, serves: str | None, *, mode_follows: bool
+    s: _Step,
+    value: float,
+    serves: str | None,
+    *,
+    mode_follows: bool,
+    powering_on: bool = False,
 ) -> None:
     """The setpoint becomes ``value``, whoever wrote it, and the heater
     responds.
@@ -1345,7 +1350,10 @@ def _setpoint(
     decides afresh: a later one that does not start the heater cancels
     a start an earlier write had set going. The heater's own, waiting
     out the lockout, stands. It decides afresh whether the heat pump
-    takes back a recovery the elements were finishing (``_unlatch``)."""
+    takes back a recovery the elements were finishing (``_unlatch``).
+    An entry that powers the heater on is judged as a power-on, with
+    its setpoint (``_mode_write_starts``): the setpoint alone starts
+    nothing then."""
     previous = s.sp
     s.state = replace(s.state, setpoint_f=value)
     s.act(SetpointSet(s.at, value))
@@ -1369,6 +1377,8 @@ def _setpoint(
             _stop_compressor(s, "write")
         else:
             s.act(Retarget(s.at))
+        return
+    if powering_on:
         return
     pending = s.state.compressor.pending
     if _write_starts(s, value, previous):
@@ -1522,9 +1532,7 @@ def _apply_mode(
 ) -> None:
     """A written mode takes effect: the heater re-evaluates, and an
     element mode's entry rule runs. Electric runs no heat pump (0 of 6),
-    so it ends a recovery. A power-on (``afresh``) decides the start:
-    one that starts nothing drops a start a setpoint written with it
-    set going."""
+    so it ends a recovery."""
     s.act(ModeTook(ref, s.at))
     previous = s.mode
     if mode == previous and not afresh:
@@ -1536,12 +1544,6 @@ def _apply_mode(
             _stop_compressor(s, "mode")
     elif _mode_write_starts(s, mode, previous, afresh=afresh):
         s.pend(_write_start(s, serves))
-    elif afresh:
-        # A power-on decides: a start its entry's setpoint set going
-        # at the same instant does not stand.
-        pending = s.state.compressor.pending
-        if pending is not None and pending.cause == "write":
-            s.pend(None)
     _element_entry(s, Start(s.at, "write", serves=serves, source="element"))
 
 
@@ -1642,7 +1644,13 @@ def _entry_fires(s: _Step, ev: EntryFires) -> None:
     follows = powering_on or (mode is not None and _takes(s, mode, "plan"))
     value = ev.setpoint_f
     if value is not None and abs(value - s.sp) > 1e-6:
-        _setpoint(s, value, ev.serves, mode_follows=follows)
+        _setpoint(
+            s,
+            value,
+            ev.serves,
+            mode_follows=follows,
+            powering_on=powering_on,
+        )
     if changes_mode:
         _mode_write(
             s,
