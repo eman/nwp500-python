@@ -1615,9 +1615,13 @@ def _entry_fires(s: _Step, ev: EntryFires) -> None:
     and does not run it late (a device test, 2026-09-24). Powered off it
     fires and turns the heater on, in the entry's mode (the same test,
     two runs): a mode write out of ``power_off``, the entry's or, with
-    none, the heater's, judged by the mode write's rules, the lower
-    trigger's hold among them (``trigger_ahead``). That is so whether
-    the walk began powered off or a Power Off came in it. What a
+    none, the heater's, judged with the entry's setpoint as a write out
+    of an element mode is (``_mode_write_starts``): the lower trigger
+    the heater held while on is not held across a power-on, and its own
+    triggers (``trigger_ahead``) take over after. Inside a TOU window,
+    where the entry's mode is held, the setpoint is judged as a write
+    there is. That is so whether the walk began powered off or a Power
+    Off came in it. What a
     powered-off heater does with an entry that names no mode, or inside
     a TOU window, is unobserved.
 
