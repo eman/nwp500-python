@@ -420,6 +420,28 @@ class TestTheCompressor:
         assert (on.compressor.pending is not None) is starts
         assert "write_start_uncertain" not in notes(acts)
 
+    def test_a_power_on_held_in_a_window_leaves_the_setpoint_to_judge(
+        self,
+    ) -> None:
+        """Inside a TOU window an entry's mode is held, so a power-on
+        into Electric leaves Heat Pump in force: the entry's setpoint
+        raise is judged as a write inside a window is, and starts the
+        compressor."""
+        s = settings(windows=[(at(-10), at(300))], powered_off=True)
+        on, acts = step(
+            fresh(setpoint=130.0),
+            EntryFires(
+                at=T0,
+                tank=tank(135.0, 120.0),
+                setpoint_f=140.0,
+                mode="electric",
+            ),
+            s,
+        )
+        assert Note(POWERED_ON_BY_ENTRY) in acts
+        assert on.mode.held is not None and on.mode.in_force == "heat_pump"
+        assert on.compressor.pending is not None
+
     def test_a_power_on_after_a_power_off_is_judged_so_too(self) -> None:
         """The same after a Power Off in the walk: the hold the heater
         kept while on does not survive it (2026-12-04 08:00-08:19 UTC)."""

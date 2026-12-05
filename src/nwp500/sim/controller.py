@@ -1351,9 +1351,9 @@ def _setpoint(
     a start an earlier write had set going. The heater's own, waiting
     out the lockout, stands. It decides afresh whether the heat pump
     takes back a recovery the elements were finishing (``_unlatch``).
-    An entry that powers the heater on is judged as a power-on, with
-    its setpoint (``_mode_write_starts``): the setpoint alone starts
-    nothing then."""
+    An entry that powers the heater on in a mode taking now is judged
+    as a power-on, with its setpoint (``_mode_write_starts``): the
+    setpoint alone starts nothing then."""
     previous = s.sp
     s.state = replace(s.state, setpoint_f=value)
     s.act(SetpointSet(s.at, value))
@@ -1640,8 +1640,12 @@ def _entry_fires(s: _Step, ev: EntryFires) -> None:
     changes_mode = powering_on or (
         mode is not None and mode != s.state.mode.commanded
     )
-    # The new mode decides only when it takes now.
-    follows = powering_on or (mode is not None and _takes(s, mode, "plan"))
+    # The new mode decides only when it takes now: a power-on's mode
+    # held in a window leaves the mode in force to judge the setpoint.
+    decides = powering_on and not _holds(
+        s, mode or s.state.mode.commanded, "plan"
+    )
+    follows = decides or (mode is not None and _takes(s, mode, "plan"))
     value = ev.setpoint_f
     if value is not None and abs(value - s.sp) > 1e-6:
         _setpoint(
@@ -1649,7 +1653,7 @@ def _entry_fires(s: _Step, ev: EntryFires) -> None:
             value,
             ev.serves,
             mode_follows=follows,
-            powering_on=powering_on,
+            powering_on=decides,
         )
     if changes_mode:
         _mode_write(
