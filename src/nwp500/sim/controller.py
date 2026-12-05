@@ -1522,7 +1522,9 @@ def _apply_mode(
 ) -> None:
     """A written mode takes effect: the heater re-evaluates, and an
     element mode's entry rule runs. Electric runs no heat pump (0 of 6),
-    so it ends a recovery."""
+    so it ends a recovery. A power-on (``afresh``) decides the start:
+    one that starts nothing drops a start a setpoint written with it
+    set going."""
     s.act(ModeTook(ref, s.at))
     previous = s.mode
     if mode == previous and not afresh:
@@ -1534,6 +1536,12 @@ def _apply_mode(
             _stop_compressor(s, "mode")
     elif _mode_write_starts(s, mode, previous, afresh=afresh):
         s.pend(_write_start(s, serves))
+    elif afresh:
+        # A power-on decides: a start its entry's setpoint set going
+        # at the same instant does not stand.
+        pending = s.state.compressor.pending
+        if pending is not None and pending.cause == "write":
+            s.pend(None)
     _element_entry(s, Start(s.at, "write", serves=serves, source="element"))
 
 

@@ -395,6 +395,30 @@ class TestTheCompressor:
         assert (on.compressor.pending is not None) is starts
         assert ("write_start_uncertain" in notes(acts)) is uncertain
 
+    @pytest.mark.parametrize(
+        ("upper", "lower", "starts"),
+        [(118.2, 118.6, False), (129.0, 118.2, False), (123.6, 113.7, True)],
+    )
+    def test_a_power_on_decides_over_its_entrys_setpoint(
+        self, upper: float, lower: float, starts: bool
+    ) -> None:
+        """An entry that powers the heater on and lowers its setpoint at
+        once: the power-on's rule decides, so a start the lowering would
+        set going alone does not stand where the power-on starts
+        nothing."""
+        on, _ = step(
+            fresh(setpoint=140.9),
+            EntryFires(
+                at=T0,
+                tank=tank(upper, lower),
+                setpoint_f=120.2,
+                mode="heat_pump",
+            ),
+            settings(powered_off=True),
+        )
+        assert on.setpoint_f == 120.2
+        assert (on.compressor.pending is not None) is starts
+
     def test_a_power_on_after_a_power_off_is_judged_so_too(self) -> None:
         """The same after a Power Off in the walk: the hold the heater
         kept while on does not survive it (2026-12-04 08:00-08:19 UTC)."""
