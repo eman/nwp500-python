@@ -362,6 +362,7 @@ class TestTheCompressor:
             (123.6, 113.7, True, False),
             (129.0, 118.2, False, False),
             (118.2, 118.6, False, False),
+            (118.1, 118.6, True, False),
             (126.0, 117.4, False, True),
             (134.2, 100.0, True, False),
         ],
