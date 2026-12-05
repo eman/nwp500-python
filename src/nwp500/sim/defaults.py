@@ -267,6 +267,7 @@ def _fitted_65() -> HeaterParams:
             mode_write_starts_f=2.0,
             mode_write_lower_starts_f=3.6,
             energy_saver_write_seen_f=1.44,
+            power_on_no_start_seen_f=2.0,
             tou_cap_f=3.6,
             hp_stop_overshoot_f=0.9,
         ),

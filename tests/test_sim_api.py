@@ -1382,6 +1382,51 @@ class TestAPowerOffPartwayThrough:
         assert later and all(h.start.at >= on for h in later)
         assert got.end_settings is not None and got.end_settings.mode == 1
 
+    @pytest.mark.parametrize(
+        ("upper", "lower", "starts"),
+        [(123.6, 113.7, True), (129.0, 118.2, False)],
+    )
+    @pytest.mark.parametrize("by", ["start", "walk"])
+    def test_a_power_on_starts_on_the_lower_zone(
+        self,
+        params: HeaterParams,
+        upper: float,
+        lower: float,
+        starts: bool,
+        by: str,
+    ) -> None:
+        """Turned on in ``heat_pump`` with the upper zone above the
+        setpoint, the compressor starts at the entry's minute when the
+        lower zone is ``mode_write_lower_starts_f`` or more short, and
+        not when it is less (device power-ons of 2026-12-04), whether
+        the walk began off or a Power Off came in it."""
+        on = T0.replace(minute=20)
+        entry = ReservationEntry(
+            week=EVERY_DAY, hour=19, minute=20, mode=1, setpoint_half_c=98
+        )
+        got = simulate(
+            _scenario(
+                horizon=timedelta(hours=1),
+                state=HeaterState(upper_f=upper, lower_f=lower),
+                settings=Settings(
+                    setpoint_f=120.2,
+                    mode=6 if by == "start" else 1,
+                    hp_lower_on_f=105.0,
+                ),
+                schedules=Schedules(reservations=(entry,)),
+                commands=Commands(
+                    writes=() if by == "start" else (Write(at=at(0.1), mode=6),)
+                ),
+            ),
+            params,
+        )
+        assert "powered_on_by_entry" in got.reasons
+        starts_at = [h.start.at for h in got.heating]
+        if starts:
+            assert starts_at and on <= starts_at[0] < on + timedelta(minutes=1)
+        else:
+            assert not starts_at
+
     def test_inside_a_tou_window_it_is_taken_at_its_minute(
         self, params: HeaterParams
     ) -> None:

@@ -5,6 +5,24 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **A power-on into Heat Pump starts the compressor on the lower zone
+  alone.** An entry or a direct mode write that turns a powered-off
+  heater on in ``heat_pump`` is judged as a write out of an element
+  mode: the lower zone ``mode_write_lower_starts_f`` (3.6 °F) or more
+  short of the setpoint starts the compressor, whatever the upper zone.
+  The walk had kept the heater's held lower trigger across the
+  power-on and projected no start. Three device power-ons at a
+  120.2 °F setpoint, the upper zone above it, started in the same
+  second with the lower zone 6.5 °F short and not at 2.0 or 1.6 °F
+  short. A power-on with the lower zone between
+  ``power_on_no_start_seen_f`` (2.0 °F, new in ``ControllerParams``)
+  and 3.6 °F short, where nothing has been seen, says
+  ``write_start_uncertain``. See "Power Off entries" in
+  :doc:`/reference/simulator-inputs` (#436).
+
 Version 9.14.2 (2026-12-02)
 ===========================
 
