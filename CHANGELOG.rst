@@ -5,6 +5,9 @@ Changelog
 Unreleased
 ==========
 
+Version 9.14.3 (2026-12-04)
+===========================
+
 Fixed
 -----
 
@@ -20,7 +23,10 @@ Fixed
   short. A power-on with the lower zone between
   ``power_on_no_start_seen_f`` (2.0 °F, new in ``ControllerParams``)
   and 3.6 °F short, where nothing has been seen, says
-  ``write_start_uncertain``. See "Power Off entries" in
+  ``write_start_uncertain``. An entry that powers the heater on and
+  writes a setpoint is judged once, by the power-on rule at the new
+  setpoint; inside a TOU window, where the entry's mode is held, its
+  setpoint is judged as a write there is. See "Power Off entries" in
   :doc:`/reference/simulator-inputs` (#436).
 
 Version 9.14.2 (2026-12-02)
