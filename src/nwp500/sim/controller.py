@@ -1011,7 +1011,12 @@ def _write_start(s: _Step, serves: str | None) -> Start:
 
 
 def _mode_write_starts(
-    s: _Step, mode: str, previous: str, *, note: bool = True
+    s: _Step,
+    mode: str,
+    previous: str,
+    *,
+    note: bool = True,
+    afresh: bool = False,
 ) -> bool:
     """Whether ``mode`` taking effect, out of ``previous``, starts the
     compressor (``ControllerParams``' record of 91 mode writes).
@@ -1023,8 +1028,13 @@ def _mode_write_starts(
     whatever the upper zone, and otherwise only with the upper zone
     short too: Energy Saver landing out of ``heat_pump`` at a window's
     close, the upper zone 18.7 °F above the setpoint and the lower
-    20.9 °F under it, started nothing (2026-09-21 04:00 UTC). The thin
-    cases are flagged."""
+    20.9 °F under it, started nothing (2026-09-21 04:00 UTC). A
+    power-on (``afresh``) is judged as a write out of an element mode:
+    the heater keeps no held lower trigger across it. Three power-ons
+    into ``heat_pump`` at a 120.2 °F setpoint, the upper zone above it
+    in two, started the compressor in the same second with the lower
+    zone 6.5 °F short and not at 2.0 or 1.6 °F short (2026-12-04 and
+    05). The thin cases are flagged."""
     if s.disabled or mode not in COMPRESSOR_MODES:
         return False
     p = s.params
@@ -1034,8 +1044,12 @@ def _mode_write_starts(
             s.note("write_start_uncertain")
         return short > p.window_write_starts_f
     lower_short = s.sp - s.lower >= p.mode_write_lower_starts_f - 1e-9
-    if lower_short and (short > 0.0 or previous in ELEMENT_MODES):
+    if lower_short and (short > 0.0 or previous in ELEMENT_MODES or afresh):
         return True
+    if afresh and mode == HEAT_PUMP:
+        if note and s.sp - s.lower > p.power_on_no_start_seen_f:
+            s.note("write_start_uncertain")
+        return short > p.mode_write_starts_f
     if mode == HEAT_PUMP:
         if short <= p.mode_write_starts_f and note:
             s.note("write_start_uncertain")
@@ -1518,7 +1532,7 @@ def _apply_mode(
     if s.state.compressor.running:
         if mode == ELECTRIC:
             _stop_compressor(s, "mode")
-    elif _mode_write_starts(s, mode, previous):
+    elif _mode_write_starts(s, mode, previous, afresh=afresh):
         s.pend(_write_start(s, serves))
     _element_entry(s, Start(s.at, "write", serves=serves, source="element"))
 

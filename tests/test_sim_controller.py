@@ -356,30 +356,67 @@ class TestTheCompressor:
         near = [(T0, 126.5, 104.0), (at(10), 126.5, 103.0)]
         assert trigger_ahead(st, settings(), narrow, near, [], T0)[0] is None
 
-    @pytest.mark.parametrize(("above", "starts"), [(6.3, True), (14.0, False)])
-    def test_the_margin_holds_after_an_entry_powers_it_on(
-        self, above: float, starts: bool
+    @pytest.mark.parametrize(
+        ("upper", "lower", "starts", "uncertain"),
+        [
+            (123.6, 113.7, True, False),
+            (129.0, 118.2, False, False),
+            (118.2, 118.6, False, False),
+            (126.0, 117.4, False, True),
+            (134.2, 100.0, True, False),
+        ],
+    )
+    @pytest.mark.parametrize("by", ["entry", "write"])
+    def test_a_power_on_is_judged_on_the_lower_zone(
+        self, upper: float, lower: float, starts: bool, uncertain: bool, by: str
     ) -> None:
-        """Turned on by an entry with the lower zone under its setting
-        and the upper zone above the setpoint, the write starts nothing;
-        the heater's own lower trigger waits only past the margin."""
-        on, acts = step(
-            fresh(setpoint=120.2),
+        """Turned on in ``heat_pump``, the heater keeps no held lower
+        trigger: the lower zone ``mode_write_lower_starts_f`` or more
+        short starts the compressor, whatever the upper zone, as a write
+        out of an element mode does. Three device power-ons at a 120.2 °F
+        setpoint: 6.5 °F short started in the same second, 2.0 and 1.6 °F
+        short did not (2026-12-04 and 05). Between 2.0 and 3.6 °F nothing
+        has been seen."""
+        ev = (
             EntryFires(
                 at=T0,
-                tank=tank(120.2 + above, 100.0),
+                tank=tank(upper, lower),
+                setpoint_f=120.2,
+                mode="heat_pump",
+            )
+            if by == "entry"
+            else ModeWrite(
+                at=T0, tank=tank(upper, lower), mode="heat_pump", owner="raw"
+            )
+        )
+        on, acts = step(fresh(setpoint=120.2), ev, settings(powered_off=True))
+        assert not controller.disabled(on, settings(powered_off=True))
+        assert (on.compressor.pending is not None) is starts
+        assert ("write_start_uncertain" in notes(acts)) is uncertain
+
+    def test_a_power_on_after_a_power_off_is_judged_so_too(self) -> None:
+        """The same after a Power Off in the walk: the hold the heater
+        kept while on does not survive it (2026-12-04 08:00-08:19 UTC)."""
+        off, _ = step(
+            fresh(setpoint=120.2),
+            ModeWrite(
+                at=T0,
+                tank=tank(124.0, 114.0),
+                mode=controller.POWER_OFF,
+                owner="raw",
+            ),
+        )
+        on, acts = step(
+            off,
+            EntryFires(
+                at=at(19),
+                tank=tank(123.6, 113.7),
                 setpoint_f=120.2,
                 mode="heat_pump",
             ),
-            settings(powered_off=True),
         )
         assert Note(POWERED_ON_BY_ENTRY) in acts
-        assert on.compressor.pending is None
-        coast = [(T0, 120.2 + above, 100.0), (at(10), 120.2 + above, 99.5)]
-        ahead, _ = trigger_ahead(
-            on, settings(powered_off=True), P, coast, [], T0
-        )
-        assert (ahead is not None) is starts
+        assert on.compressor.pending is not None
 
     @pytest.mark.parametrize(
         ("before", "after", "starts"),

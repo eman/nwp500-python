@@ -382,7 +382,15 @@ tank coasts on, losing heat at the standby rate and taking its draws,
 and nothing starts until an entry or a direct mode write turns the
 heater on, which is judged as a mode write out of Power Off
 (``powered_on_by_entry``, ``powered_on_by_write``): out of Power Off the
-heater started afresh in 38 of 39 recorded writes. While it is off, a
+heater started afresh in 38 of 39 recorded writes. Turned on in Heat
+Pump, it starts the compressor with the lower zone
+``mode_write_lower_starts_f`` (3.6 °F) or more short of the setpoint,
+whatever the upper zone, as a write out of an element mode does: the
+lower trigger the heater held while on is not held across a power-on.
+Three device power-ons at a 120.2 °F setpoint started the compressor in
+the same second with the lower zone 6.5 °F short, and nothing with it
+2.0 or 1.6 °F short; between ``power_on_no_start_seen_f`` (2.0 °F) and
+3.6 °F short, ``reasons`` says ``write_start_uncertain``. While it is off, a
 TOU window's opening drops no mode, and a mode write held in a window is
 withdrawn. A start at the Power Off's instant does not run. The entry is
 in ``writes`` with ``mode`` ``power_off`` and no setpoint, and in
