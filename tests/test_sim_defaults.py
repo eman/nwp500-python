@@ -243,9 +243,21 @@ def test_the_site_example_is_that_fitted_model() -> None:
             ),
         )
     )
-    # The refit of 2026-12-08: the fan's high speed under 59 °F.
-    assert site.compressor.fan_high_below_air_f == 59.0
-    assert site.compressor.heat_domain_air_f == (50.0, 89.0)
+    # The refit of 2026-12-08, fitted under the water's heat and stated
+    # against the constant: restated, the fit's own terms come back.
+    c = site.compressor
+    assert (
+        c.heat_btu_h,
+        c.heat_btu_h_per_air_f,
+        c.heat_btu_h_per_water_f,
+    ) == pytest.approx((4602.300, 46.365, -22.220), abs=1e-3)
+    assert (c.power_w, c.power_w_per_air_f, c.power_w_per_water_f) == (
+        pytest.approx((405.066, 1.273, 2.679), abs=1e-3)
+    )
+    assert c.fan_high_below_air_f == 59.0
+    assert c.fan_high_w == pytest.approx(32.981, abs=1e-3)
+    assert c.heat_domain_air_f == (50.0, 89.0)
+    assert c.power_domain_air_f == (48.0, 90.0)
     assert (site.draw.delivery_intercept_f, site.draw.delivery_slope) == (
         SITE_VALVE
     )
