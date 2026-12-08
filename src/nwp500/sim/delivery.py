@@ -28,6 +28,10 @@ agree on whether and when the tank runs out.
 
 **A draw runs cold** (``depletion``) when the delivery falls below the
 line.
+
+**The heat stored above the line** (``stored_kwh``) is what the tank's
+water holds over water at the line, layer by layer: the heat a walk
+leaves at its end, priced the same way for every walk.
 """
 
 import itertools
@@ -39,10 +43,13 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from nwp500.sim.engine import HeatingInterval, PathPoint, Simulation
+from nwp500.sim.inputs import HeaterState
 from nwp500.sim.params import DrawParams, HeaterParams, ReadinessParams
 from nwp500.sim.physics import stratified as st
 from nwp500.sim.physics.draw import delivery_temp_f
+from nwp500.sim.physics.water import heat_f
 from nwp500.sim.tank_physics import Point, point_at
+from nwp500.sim.units import BTU_PER_WH, WATER_BTU_PER_GAL_F
 
 
 @dataclass(frozen=True)
@@ -102,6 +109,27 @@ def deliverable(
         gal=round(gal, 1) if math.isfinite(gal) else gal,
         basis="probes" if layers_f is None else "layers",
     )
+
+
+def stored_kwh(
+    params: HeaterParams,
+    state: HeaterState,
+    *,
+    line_f: float | None = None,
+) -> float:
+    """The heat ``state``'s tank holds above ``line_f``, kWh: each
+    layer warmer than the line, its gallons times the water's heat
+    between the line and it (``physics.water.heat_f``), the layers cooler
+    than it counting none. The tank is ``state``'s layers
+    (``HeaterState.layers_f``, as ``SimulationResult.end_state`` leaves
+    them), else the profile its probes stand for, its inversions turned
+    over as ``deliverable`` reads them. ``line_f`` is the tank's own
+    temperature, °F; None, the readiness line
+    (``ReadinessParams.line_f``)."""
+    lay, tank = _tank(params, state.upper_f, state.lower_f, state.layers_f)
+    line = heat_f(params.readiness.line_f if line_f is None else line_f)
+    above = sum(max(0.0, h - line) for h in tank.heats_f)
+    return above * lay.layer_gal * WATER_BTU_PER_GAL_F / BTU_PER_WH / 1000.0
 
 
 def within_resolution(

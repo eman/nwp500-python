@@ -47,7 +47,7 @@ from nwp500.sim.defaults import (
     site_example_params,
     with_valve,
 )
-from nwp500.sim.delivery import Deliverable, DrawWindowResult
+from nwp500.sim.delivery import Deliverable, DrawWindowResult, stored_kwh
 from nwp500.sim.inputs import (
     AntiLegionellaCommand,
     CirculationRun,
@@ -150,6 +150,7 @@ __all__ = (
     "site_example_params",
     "standby",
     "start_margins",
+    "stored_kwh",
     "recovery_as_of",
     "time_to_ready",
     "with_valve",
