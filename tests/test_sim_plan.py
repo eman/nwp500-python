@@ -217,7 +217,7 @@ class TestDaylightSaving:
         "local",
         [
             # In the first pass of 01:00-02:00, and a breath before the
-            # spring gap: neither is a repeated minute.
+            # spring gap: neither is a second pass.
             datetime(2026, 11, 1, 1, 10, 20, tzinfo=ZoneInfo(LA)),
             datetime(2026, 3, 8, 1, 59, 30, tzinfo=ZoneInfo(LA)),
         ],
@@ -246,7 +246,32 @@ class TestDaylightSaving:
             first.astimezone(ZoneInfo(self.LA)).minute,
         )
 
-    def test_the_second_pass_of_a_repeated_minute_is_rejected(self) -> None:
+    def test_a_minute_skipped_a_week_before_is_not_representable(
+        self,
+    ) -> None:
+        """Sunday 02:30 a week on: on the walk's Sunday 02:30 does not
+        exist, and the entry would fire through the gap, at 03:30 PDT."""
+        start = datetime(2026, 3, 8, 10, tzinfo=UTC)
+        p = sim_plan.plan_entries(
+            [
+                {
+                    "start": datetime(2026, 3, 15, 9, 30, tzinfo=UTC),
+                    "mode": "heat_pump",
+                    "setpoint_f": 130.0,
+                }
+            ],
+            start,
+            start + timedelta(hours=1),
+            self.LA,
+            PROFILE,
+        )
+        assert [(r.segment, r.reason) for r in p.rejections] == [
+            (0, "not_representable")
+        ]
+
+    def test_the_second_pass_of_a_repeated_minute_is_not_representable(
+        self,
+    ) -> None:
         start = datetime(2026, 11, 1, 6, tzinfo=UTC)
         p = sim_plan.plan_entries(
             [
@@ -268,7 +293,7 @@ class TestDaylightSaving:
             PROFILE,
         )
         assert [(r.segment, r.reason) for r in p.rejections] == [
-            (1, "repeated_minute")
+            (1, "not_representable")
         ]
         assert [(e.hour, e.minute) for e in p.entries] == [(1, 30)]
 

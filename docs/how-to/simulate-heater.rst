@@ -1724,10 +1724,12 @@ walk, the last fires at the walk's first whole minute and the earlier
 ones are ``superseded``. A segment whose setpoint is outside the
 profile's range is rejected ``out_of_bounds``, and one whose mode no
 entry can write (Vacation, or a name the profile doesn't list)
-``mode_not_allowed``. An entry holds a local hour and minute, so a
-segment in the second pass of a minute the clock repeats when daylight
-saving ends is rejected ``repeated_minute``: the entry would fire at
-the first. ``plan.rejections`` names each by its place in
+``mode_not_allowed``. An entry holds a weekday, hour and minute on the
+local clock, so a segment whose entry would fire in the walk at another
+instant is rejected ``not_representable``: one in the second pass of a
+minute the clock repeats as daylight saving ends (the entry fires at the
+first), or one at a minute the spring change skipped a week before (the
+entry fires there, shifted through the gap). ``plan.rejections`` names each by its place in
 ``segments``. Like segments are not merged and the entries are not
 counted against the device's list, so trim the plan first if it has to
 fit. Entries repeat every seven days on the local clock, so a walk can

@@ -27,7 +27,7 @@ from nwp500.heater import HeaterProfile
 from nwp500.sim.engine import ModeWrite, Write
 from nwp500.sim.inputs import ENTRY_POWER_OFF, Instant, ReservationEntry
 from nwp500.sim.result import SimulationResult
-from nwp500.sim.schedules import week_bit
+from nwp500.sim.schedules import reservation_firings, week_bit
 
 #: A plan's name for Power Off: an entry that powers the heater off and
 #: keeps its own setpoint.
@@ -37,11 +37,13 @@ WEEK = timedelta(days=7)
 
 #: Why a segment was given no entry: its setpoint is outside the
 #: profile's range, its mode is not one an entry can write, or its
-#: minute is the second of a local minute the clock repeats (a fall
-#: daylight-saving change), which an entry, holding the hour and minute
-#: alone, fires at the first.
+#: entry, a weekday, hour and minute on the local clock, would fire in
+#: the walk other than at the segment's minute: the second pass of a
+#: minute the clock repeats (it fires at the first), or a minute a
+#: spring change skips a week before (it fires there, shifted through
+#: the gap).
 RejectionReason = Literal[
-    "out_of_bounds", "mode_not_allowed", "repeated_minute"
+    "out_of_bounds", "mode_not_allowed", "not_representable"
 ]
 #: What became of a segment (``SegmentResult``).
 SegmentStatus = Literal["fired", "skipped", "pending", "superseded", "rejected"]
@@ -146,9 +148,9 @@ def plan_entries(
     - A segment whose mode is not one an entry writes (Vacation, or a
       name the profile does not list) is rejected ``mode_not_allowed``,
       and one whose setpoint is outside the profile's range
-      ``out_of_bounds``. A segment in the second pass of a local minute
-      the clock repeats is ``repeated_minute``: the entry would fire at
-      the first.
+      ``out_of_bounds``. One whose entry would fire in the walk other
+      than at its minute, across a daylight-saving change, is
+      ``not_representable``.
 
     Raises ``ValueError`` for a segment with no setpoint that is not
     Power Off, a walk of more than a week, or a segment a week or more
@@ -189,8 +191,8 @@ def plan_entries(
                 f"after the walk's start {start.isoformat()}"
             )
         at = max(s.start.replace(second=0, microsecond=0), first)
-        if at.astimezone(zone).replace(fold=0).astimezone(UTC) != at:
-            rejections.append(SegmentRejection(k, "repeated_minute"))
+        if not _fires_as_meant(at, zone, start, until):
+            rejections.append(SegmentRejection(k, "not_representable"))
             continue
         name = previous if s.mode is None else s.mode
         if name not in modes:
@@ -256,6 +258,25 @@ def _commanding(result: SimulationResult, fired: Write) -> ModeWrite | None:
     if last.took_at is not None and last.took_at <= fired.fires_at:
         return None
     return last
+
+
+def _fires_as_meant(
+    at: datetime, zone: ZoneInfo, start: datetime, until: datetime
+) -> bool:
+    """Whether an entry at ``at``'s local weekday, hour and minute fires
+    in ``[start, until)`` at ``at`` alone, or not at all when ``at`` is
+    at or after ``until``, as the walk lays entries out
+    (``reservation_firings``)."""
+    local = at.astimezone(zone)
+    probe = ReservationEntry(
+        week=week_bit(local.date()),
+        hour=local.hour,
+        minute=local.minute,
+        mode=1,
+        setpoint_half_c=0,
+    )
+    fired = [f.at for f in reservation_firings((probe,), zone, start, until)]
+    return fired == ([at] if at < until else [])
 
 
 def _dropped(
