@@ -27,6 +27,7 @@ from typing import Any, Self, cast
 
 import aiohttp
 from pydantic import (
+    ConfigDict,
     Field,
     PrivateAttr,
     field_validator,
@@ -95,15 +96,21 @@ class UserInfo(NavienBaseModel):
 
 
 class AuthTokens(NavienBaseModel):
-    """Authentication tokens and AWS credentials returned from the API."""
+    """Authentication tokens and AWS credentials returned from the API.
 
-    id_token: str = ""
-    access_token: str = ""
-    refresh_token: str = ""
+    The credentials are left out of ``repr()`` and out of validation
+    errors, so logging or printing the object does not reveal them.
+    """
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    id_token: str = Field(default="", repr=False)
+    access_token: str = Field(default="", repr=False)
+    refresh_token: str = Field(default="", repr=False)
     authentication_expires_in: int = 3600
-    access_key_id: str | None = None
-    secret_key: str | None = None
-    session_token: str | None = None
+    access_key_id: str | None = Field(default=None, repr=False)
+    secret_key: str | None = Field(default=None, repr=False)
+    session_token: str | None = Field(default=None, repr=False)
     authorization_expires_in: int | None = None
 
     # Calculated fields
@@ -242,6 +249,9 @@ class AuthTokens(NavienBaseModel):
 
 class AuthenticationResponse(NavienBaseModel):
     """Complete authentication response including user info and tokens."""
+
+    # A validation error would otherwise quote the reply, tokens included.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     user_info: UserInfo
     tokens: AuthTokens

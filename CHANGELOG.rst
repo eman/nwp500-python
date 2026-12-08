@@ -5,6 +5,17 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **Credentials stay out of reprs, errors and logs.** ``AuthTokens``
+  leaves its tokens and AWS keys out of ``repr()``, and neither it nor
+  ``AuthenticationResponse`` quotes the reply in a validation error, so
+  a malformed sign-in reply no longer puts the AWS secret key in the
+  error text. ``OpenEIClient`` sends the API key in the ``X-Api-Key``
+  header instead of the query string, so an HTTP error from OpenEI no
+  longer prints the key in ``nwp-cli`` output and logs.
+
 Version 9.14.3 (2026-12-04)
 ===========================
 

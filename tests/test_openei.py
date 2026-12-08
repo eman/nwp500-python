@@ -207,6 +207,22 @@ async def test_error_body_raises_api_error() -> None:
 
 
 @pytest.mark.asyncio
+async def test_api_key_sent_in_header_not_url() -> None:
+    """The key goes in a header, so no URL in an aiohttp error holds it."""
+    mock_resp = _make_mock_response(SAMPLE_OPENEI_ITEMS)
+    mock_session = MagicMock()
+    mock_session.get = MagicMock(return_value=mock_resp)
+    mock_session.close = AsyncMock()
+
+    async with OpenEIClient(api_key="test-key", session=mock_session) as c:
+        await c.fetch_rates("94903")
+
+    _, kwargs = mock_session.get.call_args
+    assert kwargs["headers"] == {"X-Api-Key": "test-key"}
+    assert "test-key" not in str(kwargs["params"])
+
+
+@pytest.mark.asyncio
 async def test_no_api_key_raises() -> None:
     """Test that missing API key raises ValueError."""
     with patch.dict("os.environ", {}, clear=True):
