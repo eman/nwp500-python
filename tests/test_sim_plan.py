@@ -177,6 +177,65 @@ class TestEntries:
             )
 
 
+class TestDaylightSaving:
+    """Entries repeat every seven local days, at a local hour and
+    minute (Los Angeles: forward 2026-03-08, back 2026-11-01)."""
+
+    LA = "America/Los_Angeles"
+
+    def test_a_walk_over_seven_local_days_is_refused(self) -> None:
+        # 167.5 h, but a Sunday 04:00 entry would fire on both Sundays.
+        start = datetime(2026, 3, 1, 12, tzinfo=UTC)
+        with pytest.raises(ValueError, match="longer than the week"):
+            sim_plan.plan_entries(
+                [], start, start + timedelta(hours=167.5), self.LA, PROFILE
+            )
+
+    def test_a_segment_seven_local_days_on_is_refused(self) -> None:
+        # 167 h on, the same Sunday 04:00: it would fire a week early.
+        start = datetime(2026, 3, 1, 12, tzinfo=UTC)
+        with pytest.raises(ValueError, match="a week or more"):
+            sim_plan.plan_entries(
+                [
+                    {
+                        "start": start + timedelta(hours=167),
+                        "mode": "heat_pump",
+                        "setpoint_f": 130.0,
+                    }
+                ],
+                start,
+                start + timedelta(hours=2),
+                self.LA,
+                PROFILE,
+            )
+
+    def test_the_second_pass_of_a_repeated_minute_is_rejected(self) -> None:
+        start = datetime(2026, 11, 1, 6, tzinfo=UTC)
+        p = sim_plan.plan_entries(
+            [
+                # 01:30 PDT, then 01:30 PST an hour later.
+                {
+                    "start": datetime(2026, 11, 1, 8, 30, tzinfo=UTC),
+                    "mode": "heat_pump",
+                    "setpoint_f": 130.0,
+                },
+                {
+                    "start": datetime(2026, 11, 1, 9, 30, tzinfo=UTC),
+                    "mode": "heat_pump",
+                    "setpoint_f": 125.0,
+                },
+            ],
+            start,
+            start + timedelta(hours=12),
+            self.LA,
+            PROFILE,
+        )
+        assert [(r.segment, r.reason) for r in p.rejections] == [
+            (1, "repeated_minute")
+        ]
+        assert [(e.hour, e.minute) for e in p.entries] == [(1, 30)]
+
+
 class TestResults:
     def test_fired_pending_superseded_rejected(self) -> None:
         plan = laid(
@@ -218,3 +277,15 @@ class TestResults:
         assert electric.status == "fired"
         assert electric.mode_dropped_at == at(3)
         assert (heat_pump.status, heat_pump.mode_dropped_at) == ("fired", None)
+
+    def test_a_mode_kept_is_dropped_with_the_segment_in_force(self) -> None:
+        """A second Electric segment writes no mode (it is in force); the
+        opening drops it under that segment, not the one before."""
+        plan = laid(
+            {"start": at(2), "mode": "electric", "setpoint_f": 130.0},
+            {"start": at(2.5), "mode": "electric", "setpoint_f": 125.0},
+        )
+        r, (first, kept) = walk(plan, schedules=peak(9, 10))
+        assert [m.serves for m in r.mode_writes] == ["reservation-0"]
+        assert (first.status, first.mode_dropped_at) == ("fired", None)
+        assert (kept.status, kept.mode_dropped_at) == ("fired", at(3))

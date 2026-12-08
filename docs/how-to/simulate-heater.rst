@@ -1724,16 +1724,21 @@ walk, the last fires at the walk's first whole minute and the earlier
 ones are ``superseded``. A segment whose setpoint is outside the
 profile's range is rejected ``out_of_bounds``, and one whose mode no
 entry can write (Vacation, or a name the profile doesn't list)
-``mode_not_allowed``: ``plan.rejections`` names each by its place in
+``mode_not_allowed``. An entry holds a local hour and minute, so a
+segment in the second pass of a minute the clock repeats when daylight
+saving ends is rejected ``repeated_minute``: the entry would fire at
+the first. ``plan.rejections`` names each by its place in
 ``segments``. Like segments are not merged and the entries are not
 counted against the device's list, so trim the plan first if it has to
-fit. Entries repeat weekly, so a walk can span a week at most.
+fit. Entries repeat every seven days on the local clock, so a walk can
+span a week at most, elapsed and on that clock.
 
 A segment's ``status`` is ``fired`` (``fired_at`` its minute),
 ``skipped`` (its minute came in Vacation), ``pending`` (it falls at or
 after the walk's end), ``superseded`` or ``rejected``.
 ``mode_dropped_at`` is when the heater dropped the mode the segment
-wrote, as a TOU window's opening drops an element mode.
+carries while it is the last to fire, as a TOU window's opening drops
+an element mode, whether the segment wrote the mode or kept it.
 
 To keep a ``next_recovery`` answer and reuse it later, age it with
 ``sim.recovery_as_of(rec, computed_at, now)``. Otherwise its start

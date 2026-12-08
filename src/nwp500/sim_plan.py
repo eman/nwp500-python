@@ -17,13 +17,14 @@ than a week.
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
 from nwp500.heater import HeaterProfile
+from nwp500.sim.engine import ModeWrite, Write
 from nwp500.sim.inputs import ENTRY_POWER_OFF, Instant, ReservationEntry
 from nwp500.sim.result import SimulationResult
 from nwp500.sim.schedules import week_bit
@@ -35,8 +36,13 @@ POWER_OFF = "power_off"
 WEEK = timedelta(days=7)
 
 #: Why a segment was given no entry: its setpoint is outside the
-#: profile's range, or its mode is not one an entry can write.
-RejectionReason = Literal["out_of_bounds", "mode_not_allowed"]
+#: profile's range, its mode is not one an entry can write, or its
+#: minute is the second of a local minute the clock repeats (a fall
+#: daylight-saving change), which an entry, holding the hour and minute
+#: alone, fires at the first.
+RejectionReason = Literal[
+    "out_of_bounds", "mode_not_allowed", "repeated_minute"
+]
 #: What became of a segment (``SegmentResult``).
 SegmentStatus = Literal["fired", "skipped", "pending", "superseded", "rejected"]
 
@@ -140,14 +146,26 @@ def plan_entries(
     - A segment whose mode is not one an entry writes (Vacation, or a
       name the profile does not list) is rejected ``mode_not_allowed``,
       and one whose setpoint is outside the profile's range
-      ``out_of_bounds``.
+      ``out_of_bounds``. A segment in the second pass of a local minute
+      the clock repeats is ``repeated_minute``: the entry would fire at
+      the first.
 
     Raises ``ValueError`` for a segment with no setpoint that is not
     Power Off, a walk of more than a week, or a segment a week or more
-    after ``start``: weekly entries would fire it again, or out of
-    place."""
+    after ``start``, elapsed or on the clock in ``tz`` (seven local days
+    are an hour short of a week across a spring daylight-saving
+    change): weekly entries would fire it again, or a week early."""
     zone = ZoneInfo(tz) if isinstance(tz, str) else tz
-    if until - start > WEEK:
+
+    def span(t0: datetime, t1: datetime) -> timedelta:
+        """The longer of the elapsed time and the wall clock's in
+        ``zone``: entries repeat each seven local days."""
+        wall = t1.astimezone(zone).replace(tzinfo=None) - t0.astimezone(
+            zone
+        ).replace(tzinfo=None)
+        return max(t1 - t0, wall)
+
+    if span(start, until) > WEEK:
         raise ValueError(
             f"a walk of {until - start} is longer than the week weekly "
             "entries lay a plan out over"
@@ -160,13 +178,18 @@ def plan_entries(
     # setpoint (None for Power Off).
     accepted: list[tuple[int, int, int | None]] = []
     rejections: list[SegmentRejection] = []
+    first = _first_minute(start)
     for k in sorted(range(len(plan)), key=lambda k: plan[k].start):
         s = plan[k]
-        if s.start - start >= WEEK:
+        if span(start, s.start) >= WEEK:
             raise ValueError(
                 f"segment {k} starts {s.start.isoformat()}, a week or more "
                 f"after the walk's start {start.isoformat()}"
             )
+        at = max(s.start.replace(second=0, microsecond=0), first)
+        if at.astimezone(zone).replace(fold=0).astimezone(UTC) != at:
+            rejections.append(SegmentRejection(k, "repeated_minute"))
+            continue
         name = previous if s.mode is None else s.mode
         if name not in modes:
             rejections.append(SegmentRejection(k, "mode_not_allowed"))
@@ -183,7 +206,6 @@ def plan_entries(
         accepted.append((k, modes[name], half_c))
     before = [k for k, _, _ in accepted if plan[k].start < start]
     superseded = frozenset(before[:-1])
-    first = _first_minute(start)
     entries: list[ReservationEntry] = []
     entry_of: list[int | None] = [None] * len(plan)
     held = _half_c(low)
@@ -218,6 +240,36 @@ def _serves(index: int) -> str:
     return f"reservation-{index}"
 
 
+def _dropped(
+    result: SimulationResult,
+    fired: Write,
+    written: ModeWrite | None,
+    following: Write | None,
+) -> datetime | None:
+    """When the heater dropped the mode entry ``fired`` carries, before
+    the entry after it (``following``) fired. The mode took when its
+    write did (``written``), or as the entry fired when it was the mode
+    in force already, which records no mode write; one withdrawn before
+    it took was never in force."""
+    took = fired.fires_at if written is None else written.took_at
+    if took is None:
+        return None
+    ends = None
+    if following is not None and following.outcome == "fired":
+        ends = following.fires_at
+    return next(
+        (
+            i.end
+            for i in result.modes
+            if i.mode == fired.mode
+            and i.start <= took < i.end
+            and i.ended_by == "dropped"
+            and (ends is None or i.end <= ends)
+        ),
+        None,
+    )
+
+
 def segment_results(
     result: SimulationResult, plan: PlanEntries
 ) -> tuple[SegmentResult, ...]:
@@ -225,9 +277,11 @@ def segment_results(
     plan's order, on ``result``, a walk of ``plan.entries`` (its
     ``Commands.reservations``): its entry's firing as the walk recorded
     it (``SimulationResult.writes``, by ``serves``), ``pending`` for one
-    that falls at or after the walk's end, and, for a mode it wrote that
-    took, when the heater dropped it (``SimulationResult.modes``: the
-    stretch of that mode in force when it took ended ``dropped``)."""
+    that falls at or after the walk's end, and when the heater dropped
+    the mode it carries before the next entry fired
+    (``SimulationResult.modes``: the stretch of that mode in force when
+    it took ended ``dropped``), whether it wrote the mode or found it in
+    force."""
     rejected = {r.segment for r in plan.rejections}
     writes = {w.serves: w for w in result.writes if w.purpose == "entry"}
     mode_writes = {m.serves: m for m in result.mode_writes}
@@ -243,19 +297,12 @@ def segment_results(
         if w is None or w.outcome != "fired":
             out.append(SegmentResult("pending" if w is None else w.outcome))
             continue
-        dropped = None
-        m = mode_writes.get(_serves(index))
-        if m is not None and m.took_at is not None:
-            took = m.took_at
-            dropped = next(
-                (
-                    i.end
-                    for i in result.modes
-                    if i.mode == m.mode
-                    and i.start <= took < i.end
-                    and i.ended_by == "dropped"
-                ),
-                None,
+        nxt = writes.get(_serves(index + 1))
+        out.append(
+            SegmentResult(
+                "fired",
+                w.fires_at,
+                _dropped(result, w, mode_writes.get(_serves(index)), nxt),
             )
-        out.append(SegmentResult("fired", w.fires_at, dropped))
+        )
     return tuple(out)

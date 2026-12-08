@@ -13,7 +13,7 @@ Added
   lays a plan of segments (each from its ``start``, with a mode,
   ``power_off`` among them, and a setpoint) out as reservation entries for
   ``Commands.reservations``, with the segments it rejects
-  (``out_of_bounds``, ``mode_not_allowed``).
+  (``out_of_bounds``, ``mode_not_allowed``, ``repeated_minute``).
   ``sim_plan.segment_results(result, plan)`` reads the walk back per
   segment: ``fired``, ``skipped``, ``pending``, ``superseded`` or
   ``rejected``, when it fired, and when the heater dropped its mode.
