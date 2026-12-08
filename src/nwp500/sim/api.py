@@ -521,6 +521,68 @@ def _raw_writes(scenario: Scenario, reasons: list[str]) -> list[RawWrite]:
     return out
 
 
+@dataclasses.dataclass(frozen=True)
+class RunningStart:
+    """How a walk takes a compressor already running at its start:
+    ``simulate``'s ``running_hold`` and ``running_starts``
+    (``running_start``). Pass it on with ``**start.kwargs()``."""
+
+    #: What is left of the run's start hold at the walk's start,
+    #: minutes.
+    running_hold: float = 0.0
+    #: Whether the run starts at the walk's start, its start's stir
+    #: still to come.
+    running_starts: bool = False
+
+    def kwargs(self) -> dict[str, Any]:
+        """``simulate``'s keyword arguments."""
+        return {
+            "running_hold": self.running_hold,
+            "running_starts": self.running_starts,
+        }
+
+
+def running_start(
+    scenario: Scenario,
+    params: HeaterParams,
+    run_started_at: datetime | None,
+) -> RunningStart:
+    """How ``simulate`` takes ``scenario``'s running compressor
+    (``HeaterState.compressor_running``), from when its run started:
+    the start hold ``params`` give a start after the time the compressor
+    was off before it (``physics.heat_pump.start_hold_min``, from
+    ``History.compressor_stopped_at``; the longest hold with no stop
+    known), less what the run has had of it by the walk's start.
+
+    A run started at the walk's start starts there, its whole hold and
+    its start's stir to come. One started earlier keeps what is left of
+    its hold, none once it is past it: its heating has begun. With the
+    run's start not known (None), or no compressor running, the walk
+    takes it as heating. Raises ``ValueError`` for a run started after
+    the walk's start, or a stop given after the run started."""
+    if not scenario.state.compressor_running or run_started_at is None:
+        return RunningStart()
+    ran = (scenario.start - run_started_at).total_seconds() / 60.0
+    if ran < 0.0:
+        raise ValueError(
+            f"the run started at {run_started_at.isoformat()}, after the "
+            f"walk's start {scenario.start.isoformat()}"
+        )
+    stopped = scenario.history.compressor_stopped_at
+    off = None
+    if stopped is not None:
+        off = (run_started_at - stopped).total_seconds() / 60.0
+        if off < 0.0:
+            raise ValueError(
+                f"the compressor stopped at {stopped.isoformat()}, after "
+                f"the run started at {run_started_at.isoformat()}"
+            )
+    hold = start_hold_min(params.compressor, off)
+    if ran == 0.0:
+        return RunningStart(running_hold=hold, running_starts=True)
+    return RunningStart(running_hold=max(0.0, hold - ran))
+
+
 def simulate(
     scenario: Scenario,
     params: HeaterParams,
