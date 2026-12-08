@@ -5,6 +5,16 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **The heat left above the line at a walk's end.**
+  ``sim.stored_kwh(params, state, line_f=None)`` is the heat a state's
+  tank holds above the readiness line, kWh, from its layers (as
+  ``SimulationResult.end_state`` leaves them) or the profile its probes
+  stand for, so the heat each plan leaves is priced the same way. See
+  "Weigh what a change leaves behind" in :doc:`/how-to/simulate-heater`.
+
 Fixed
 -----
 
