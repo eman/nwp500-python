@@ -28,6 +28,8 @@ API Endpoint
 
     GET https://api.openei.org/utility_rates
 
+The API key goes in the ``X-Api-Key`` request header.
+
 Query Parameters
 ~~~~~~~~~~~~~~~~
 
@@ -46,9 +48,6 @@ The following parameters are used to query utility rates:
    * - ``format``
      - string
      - Response format (``json``)
-   * - ``api_key``
-     - string
-     - OpenEI API key
    * - ``detail``
      - string
      - Level of detail (``full`` for complete rate structure)
@@ -73,7 +72,8 @@ Example Request
 
 .. code-block:: text
 
-    GET https://api.openei.org/utility_rates?version=7&format=json&api_key=YOUR_API_KEY&detail=full&address=94903&sector=Residential&orderby=startdate&direction=desc&limit=100
+    GET https://api.openei.org/utility_rates?version=7&format=json&detail=full&address=94903&sector=Residential&orderby=startdate&direction=desc&limit=100
+    X-Api-Key: YOUR_API_KEY
 
 Response Format
 ~~~~~~~~~~~~~~~

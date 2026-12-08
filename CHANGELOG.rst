@@ -5,6 +5,26 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **Credentials stay out of reprs, errors and logs.** ``AuthTokens``
+  leaves its tokens and AWS keys out of ``repr()``, and neither it nor
+  ``AuthenticationResponse`` quotes the reply in a validation error, so
+  a malformed sign-in reply no longer puts the AWS secret key in the
+  error text. ``OpenEIClient`` sends the API key in the ``X-Api-Key``
+  header instead of the query string, so an HTTP error from OpenEI no
+  longer prints the key in ``nwp-cli`` output and logs.
+- **A malformed cloud reply raises the library's own errors.** A REST
+  reply that is not JSON or not a JSON object, or whose ``data`` is
+  the wrong shape, raises ``APIError`` from ``NavienAPIClient`` and
+  ``get_app_version``, and ``AuthenticationError`` (or
+  ``TokenRefreshError``) from ``NavienAuthClient`` and
+  ``refresh_access_token``. These had raised ``AttributeError``,
+  ``TypeError``, ``JSONDecodeError`` or a pydantic ``ValidationError``.
+  An MQTT message that is not a JSON object is logged and dropped; on
+  a resumed session it had ended the dispatch with ``AttributeError``.
+
 Version 9.14.3 (2026-12-04)
 ===========================
 

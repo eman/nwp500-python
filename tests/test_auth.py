@@ -325,6 +325,59 @@ def test_authentication_response_model_validate_validate() -> None:
 
 
 # Test Exception classes
+_SECRETS = {
+    "idToken": "secret-id-token",
+    "accessToken": "secret-access-token",
+    "refreshToken": "secret-refresh-token",
+    "accessKeyId": "secret-access-key-id",
+    "secretKey": "secret-aws-key",
+    "sessionToken": "secret-session-token",
+}
+
+
+def test_auth_tokens_repr_hides_credentials() -> None:
+    """Printing or logging the tokens shows none of the credentials."""
+    tokens = AuthTokens.model_validate(_SECRETS)
+    for text in (repr(tokens), str(tokens)):
+        for secret in _SECRETS.values():
+            assert secret not in text
+    assert tokens.access_token == "secret-access-token"
+
+
+def test_authentication_response_repr_hides_credentials() -> None:
+    """The nested tokens stay hidden in the response's repr."""
+    response = AuthenticationResponse.model_validate(
+        {"data": {"userInfo": {}, "token": _SECRETS}}
+    )
+    for secret in _SECRETS.values():
+        assert secret not in repr(response)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        # Missing userInfo: the error is about the whole reply.
+        {"code": 200, "data": {"token": _SECRETS}},
+        # A bad token field: the error is about the token object.
+        {"data": {"userInfo": {}, "token": "secret-access-token"}},
+        {
+            "data": {
+                "userInfo": {},
+                "token": {**_SECRETS, "authenticationExpiresIn": "x"},
+            }
+        },
+    ],
+)
+def test_authentication_response_errors_hide_credentials(
+    reply: dict[str, Any],
+) -> None:
+    """A reply that fails validation is not quoted in the error."""
+    with pytest.raises(ValueError) as excinfo:
+        AuthenticationResponse.model_validate(reply)
+    for secret in _SECRETS.values():
+        assert secret not in str(excinfo.value)
+
+
 def test_authentication_error() -> None:
     """Test AuthenticationError exception."""
     error = AuthenticationError(

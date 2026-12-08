@@ -103,7 +103,6 @@ class OpenEIClient:
         params: dict[str, str | int] = {
             "version": OPENEI_API_VERSION,
             "format": "json",
-            "api_key": api_key,
             "detail": "full",
             "address": zip_code,
             "sector": "Residential",
@@ -119,7 +118,12 @@ class OpenEIClient:
             )
 
         _logger.debug("Fetching OpenEI rates for zip code %s", zip_code)
-        async with self._session.get(OPENEI_API_URL, params=params) as resp:
+        # The key goes in a header: a query parameter would put it in the
+        # URL that aiohttp's errors carry into logs and messages.
+        headers = {"X-Api-Key": api_key}
+        async with self._session.get(
+            OPENEI_API_URL, params=params, headers=headers
+        ) as resp:
             resp.raise_for_status()
             data: dict[str, Any] = await resp.json()
             # OpenEI reports application errors (e.g. invalid API key) in

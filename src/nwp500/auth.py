@@ -27,6 +27,7 @@ from typing import Any, Self, cast
 
 import aiohttp
 from pydantic import (
+    ConfigDict,
     Field,
     PrivateAttr,
     field_validator,
@@ -95,15 +96,21 @@ class UserInfo(NavienBaseModel):
 
 
 class AuthTokens(NavienBaseModel):
-    """Authentication tokens and AWS credentials returned from the API."""
+    """Authentication tokens and AWS credentials returned from the API.
 
-    id_token: str = ""
-    access_token: str = ""
-    refresh_token: str = ""
+    The credentials are left out of ``repr()`` and out of validation
+    errors, so logging or printing the object does not reveal them.
+    """
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    id_token: str = Field(default="", repr=False)
+    access_token: str = Field(default="", repr=False)
+    refresh_token: str = Field(default="", repr=False)
     authentication_expires_in: int = 3600
-    access_key_id: str | None = None
-    secret_key: str | None = None
-    session_token: str | None = None
+    access_key_id: str | None = Field(default=None, repr=False)
+    secret_key: str | None = Field(default=None, repr=False)
+    session_token: str | None = Field(default=None, repr=False)
     authorization_expires_in: int | None = None
 
     # Calculated fields
@@ -242,6 +249,9 @@ class AuthTokens(NavienBaseModel):
 
 class AuthenticationResponse(NavienBaseModel):
     """Complete authentication response including user info and tokens."""
+
+    # A validation error would otherwise quote the reply, tokens included.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     user_info: UserInfo
     tokens: AuthTokens
@@ -478,6 +488,8 @@ class NavienAuthClient:
             f"{self.base_url}{endpoint}", json=payload, headers=headers
         ) as response:
             data = await response.json()
+            if not isinstance(data, dict):
+                raise ValueError("reply is not a JSON object")
             code = data.get("code", response.status)
             return data, code, data.get("msg", ""), response.ok
 
@@ -1165,21 +1177,26 @@ async def refresh_access_token(refresh_token: str) -> AuthTokens:
     resolver = aiohttp.ThreadedResolver()
     connector = aiohttp.TCPConnector(resolver=resolver)
     timeout = aiohttp.ClientTimeout(total=30)
-    async with (
-        aiohttp.ClientSession(connector=connector, timeout=timeout) as session,
-        session.post(url, json=payload) as response,
-    ):
-        response_data = await response.json()
+    with _reply_errors(TokenRefreshError, "token refresh", "refresh"):
+        async with (
+            aiohttp.ClientSession(
+                connector=connector, timeout=timeout
+            ) as session,
+            session.post(url, json=payload) as response,
+        ):
+            response_data = await response.json()
+            if not isinstance(response_data, dict):
+                raise ValueError("reply is not a JSON object")
 
-        code = response_data.get("code", response.status)
-        msg = response_data.get("msg", "")
+            code = response_data.get("code", response.status)
+            msg = response_data.get("msg", "")
 
-        if code != 200 or not response.ok:
-            raise TokenRefreshError(
-                f"Failed to refresh token: {msg}",
-                status_code=code,
-                response=response_data,
-            )
+            if code != 200 or not response.ok:
+                raise TokenRefreshError(
+                    f"Failed to refresh token: {msg}",
+                    status_code=code,
+                    response=response_data,
+                )
 
-        data = response_data.get("data", {})
-        return AuthTokens.model_validate(data)
+            data = response_data.get("data", {})
+            return AuthTokens.model_validate(data)
