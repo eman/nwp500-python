@@ -272,7 +272,14 @@ class TestThroughTheAPI:
             params,
         )
         assert cut.points == whole.points
-        assert cut.simulation.heating == whole.simulation.heating
+        # The same runs; a run's electricity, summed over the pieces the
+        # writes cut it into, to the last bit or so.
+        assert [replace(h, input_wh=None) for h in cut.simulation.heating] == [
+            replace(h, input_wh=None) for h in whole.simulation.heating
+        ]
+        assert [h.input_wh for h in cut.simulation.heating] == pytest.approx(
+            [h.input_wh for h in whole.simulation.heating], rel=1e-12
+        )
 
     def test_the_merge_gap_is_the_installations(
         self, params: HeaterParams

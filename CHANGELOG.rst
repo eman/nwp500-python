@@ -8,6 +8,36 @@ Unreleased
 Fixed
 -----
 
+- **The site example's mixing valve is refitted on 151 long draws.**
+  ``SITE_VALVE`` and ``site_example_params``' delivery line are
+  ``93.07 + 0.183 × upper zone`` °F, never above the tank, fitted on the
+  plateaus of every long draw at the valve's outlet from 2026-09-16 to
+  2026-12-08. The five-plateau line it replaces, ``53.56 + 0.485 ×
+  upper zone``, rose with the tank more than twice as fast as the
+  record and ran up to 3 °F warm at a hot tank: 120.0 °F at a 137 °F
+  tank, where the record shows 118.1 °F. The delivery's mean absolute
+  error falls from 2.02 to 1.38 °F. Below about 114 °F of tank the
+  valve now passes the tank's own water, as the record shows, so a
+  tank there delivers more gallons above the line than before. Scored
+  on the same recorded events, the probes after a draw and the
+  recoveries are no worse. The delivery still falls about 1 °F per
+  5 °F of the air beside the heater over the season; see "The valve
+  regulates" in :doc:`/explanation/draws`.
+- **The heat pump is refitted with the autumn's cold air.** The heat
+  and power maps of ``site_example_params`` and ``default_params``
+  were fitted on air of 61 °F and up, and the plane carried below it
+  read the heat 6-8 % low in 50-61 °F air: walked recoveries there ran
+  10-11 % longer than the record's. Refitted on the record from
+  2026-04-21 to 12-07, now down to 50 °F of air, the heat is
+  ``4,602 + 46.4 × (air − 65) − 22.2 × (water − 120)`` BTU/h, and the
+  power ``405.1 + 1.27 × (air − 65) + 2.68 × (water − 120)`` W with
+  the evaporator fan's high speed under 59 °F of air adding 33.0 W
+  (``CompressorParams.fan_high_below_air_f`` and ``fan_high_w``, which
+  the defaults left unset). Over the 66 recorded recoveries of
+  2026-09-20 to 12-08 the walked time's bias falls from +10.2 to +0.4
+  min and the draw-free recoveries' error from 12.7 to 9.1 min; the
+  power map is within 2.1 % of the meter in every band of air. See
+  "The air beside the heater" in :doc:`/explanation/recovery-speed`.
 - **Credentials stay out of reprs, errors and logs.** ``AuthTokens``
   leaves its tokens and AWS keys out of ``repr()``, and neither it nor
   ``AuthenticationResponse`` quotes the reply in a validation error, so

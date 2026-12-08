@@ -350,13 +350,13 @@ record's climbs at 406.9 W against the 418.2 W metered.
 
 Each is read along its plane over the envelope the heat pump runs in
 (the controller's 41 to 113 degF air and 50 to 149 degF water, the
-region a fit is checked over, below), past the span it was fitted over (the heat's 61 to 89 degF air and 114 to 144 degF
-water, the power's 53 to 90 degF air and 65 to 144 degF water, on the
+region a fit is checked over, below), past the span it was fitted over (the heat's 50 to 89 degF air and 114 to 144 degF
+water, the power's 48 to 90 degF air and 53 to 144 degF water, on the
 record) as within it. The heat is fitted on a mixed tank, where the
 tank's mean and the condenser's water are within a few degrees; while
 the tank is stratified the condenser's water is below the heat's span,
 and the heat there is the plane's. Held at the span's edges instead, a
-45 degF air would heat as 61 degF does, and the heat and the power,
+45 degF air would heat as 50 degF does, and the heat and the power,
 held at different water, would give a COP that bends where neither was
 measured. The controller judges the water at the lower probe, and a
 cold bottom can leave the condenser's below the envelope while the

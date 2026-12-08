@@ -23,16 +23,15 @@ gallon of hot water holds less heat per degree than a cold one
 and the tank loses that hot water while taking cold back in at the
 bottom.
 
-**`T_del` is not a constant.** A gauge cam on the valve outlet
-(2026-09-16/17, five full draw plateaus) reads ~114-116 °F with a
-124-131 °F tank and ~120-122 °F with a 138-140 °F tank: about half a
-degree of delivery per degree of upper zone. :func:`delivery_temp_f`
-carries that as a line in `T_upper`. A hotter tank gives up
-proportionally less water for the same shower, but not in full: with
-the measured slope, a hotter tank makes a draw cost somewhat more
-heat. Below `T_del` the valve has nothing to blend with and passes
-tank water straight through; on the measured line that is below
-about 104 °F.
+**`T_del` is not a constant.** A gauge cam on the valve outlet, over
+151 long draws of 2026-09-16..12-08, reads about 115 °F with a 120 °F
+tank and about 119 °F with a 140 °F tank: about a fifth of a degree of
+delivery per degree of upper zone. :func:`delivery_temp_f` carries
+that as a line in `T_upper`. A hotter tank gives up proportionally
+less water for the same shower, but not in full: with the measured
+slope, a hotter tank makes a draw cost somewhat more heat. Below
+`T_del` the valve has nothing to blend with and passes tank water
+straight through; on the measured line that is below about 114 °F.
 """
 
 from nwp500.sim.physics.water import heat_f
@@ -49,17 +48,23 @@ DEFAULT_INLET_TEMP_F = 72.4
 
 #: Mixing-valve delivery, ``T_del = intercept + slope · T_upper``, °F.
 #:
-#: Least squares through the five full draw plateaus the gauge cam
-#: recorded on 2026-09-16/17: tank 123.8-139.5 °F, delivery
-#: 114.2-121.8 °F. Five points, and every hot-tank one is an evening,
-#: so part of the slope might have been a warmer evening inlet. The
-#: probe does not show that it was (2026-09-26): over seven later
-#: draws the slope held (0.42 with the inlet in the fit), and the
-#: inlet's fitted effect, 2.6 °F per °F, is more than a mixing valve can
-#: pass on, so it stands in for the time of day. The five-point slope's
-#: 95 % CI is [0.29, 0.68] on 3 degrees of freedom.
-DEFAULT_TMV_DELIVERY_INTERCEPT_F = 53.56
-DEFAULT_TMV_DELIVERY_SLOPE = 0.485
+#: Fitted, never above the tank, through the plateaus of 151 long draws
+#: (5 min or more) the gauge cam recorded at the valve's outlet over
+#: 2026-09-16..12-08: each draw's median reading from 3 min after its
+#: onset to its end, against the upper probe over the same span, tank
+#: 104-141 °F, a soft-L1 loss. Mean absolute error 1.38 °F; the
+#: five-plateau line it replaces (53.56 + 0.485 · T_upper, 2026-09-16/17)
+#: was 2.02 °F off, too warm by up to 3 °F at the hot end. The slope's
+#: bootstrap 95 % CI is [0.154, 0.266].
+#:
+#: At the same tank the delivery falls through the autumn, about 3.5 °F
+#: from mid-September to late November at a 134-141 °F tank. It follows
+#: the air beside the heater, 0.19 ± 0.06 °F per °F, and not the cold
+#: supply once the air is in the fit (-0.09 ± 0.10). The line is the
+#: season's average: about 0.3 °F cool in September, 1.1 °F warm in
+#: December.
+DEFAULT_TMV_DELIVERY_INTERCEPT_F = 93.07
+DEFAULT_TMV_DELIVERY_SLOPE = 0.183
 
 #: No mixing valve: the tap gets the tank's own water, the one delivery
 #: with no fitted numbers in it, and every function's default here. The

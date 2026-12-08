@@ -1195,11 +1195,16 @@ def planted_evidence(law_at: PumpLaw, n: int = 50) -> hpf.Evidence:
 
 
 def _with_pump(pump: Any, unfitted: tuple[str, ...] = ()) -> sim.HeaterParams:
+    """The heat pump ``pump`` (a ``PUMP_*``), its fan at one speed, as
+    ``planted_evidence`` plants it."""
     heat, power, over = pump
     base = _fitted(UA)
+    one_speed = replace(
+        base.compressor, fan_high_below_air_f=None, fan_high_w=0.0
+    )
     return replace(
         base,
-        compressor=hpf.with_planes(base.compressor, heat, power),
+        compressor=hpf.with_planes(one_speed, heat, power),
         controller=replace(base.controller, hp_stop_overshoot_f=over),
         unfitted=unfitted,
     )

@@ -600,17 +600,17 @@ class TestASetpointChangedInsideARecovery:
         assert got["recovery_minutes_bias.all"].value == pytest.approx(
             0.0, abs=15.0
         )
-        # Raised after the walk reached the setpoint in force (at 106.5
-        # of the record's 179.2 min from 130 degF): the raise's restart
-        # is the same run, scored +19.4 min against -72.7 without it.
+        # Raised after the walk reached the setpoint in force (at 93.2
+        # of the record's 164.6 min from 130 degF): the raise's restart
+        # is the same run, scored +19.3 min against -71.3 without it.
         low = replace(r, setpoint_f=130.0)
         assert bias(low) < -60.0
         later = replace(
-            low, setpoints=((r.start + timedelta(minutes=116.5), 140.0),)
+            low, setpoints=((r.start + timedelta(minutes=103.2), 140.0),)
         )
         assert abs(bias(later)) < abs(bias(low)) - 40.0
-        # Its electricity is both runs': +5.0 % against the meter's whole
-        # run, -42.7 % with the first alone.
+        # Its electricity is both runs': +5.3 % against the meter's whole
+        # run, -45.4 % with the first alone.
         first, _ = energy(low)
         both, both_abs = energy(later)
         assert first < -40.0

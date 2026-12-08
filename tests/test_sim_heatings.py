@@ -177,7 +177,7 @@ def test_a_heating_starts_with_its_earliest_interval() -> None:
 
 
 def test_a_resumed_walk_carrying_an_element_and_a_compressor() -> None:
-    """High Demand: the upper element starts 35 min in and the
+    """High Demand: the upper element starts 33 min in and the
     compressor at 37. A walk resumed at 40 min carries both on, listed
     compressor first; its first heating starts at the element's start."""
     base = days_of_draws(1).model_copy(
@@ -185,7 +185,7 @@ def test_a_resumed_walk_carrying_an_element_and_a_compressor() -> None:
             "horizon": timedelta(hours=12),
             "state": sim.HeaterState(upper_f=130.0, lower_f=110.0),
             "settings": sim.Settings(
-                setpoint_f=140.0, mode=4, hp_lower_on_f=105.0
+                setpoint_f=140.0, mode=4, hp_lower_on_f=106.0
             ),
         }
     )

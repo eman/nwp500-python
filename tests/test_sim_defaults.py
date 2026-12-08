@@ -141,6 +141,21 @@ def test_the_65_is_ready_to_simulate() -> None:
 FITTED_DOC = (
     Path(__file__).with_name("fixtures") / "sim" / "heater_params_fitted.json"
 )
+#: The heat pump's terms refitted on 2026-12-08, after the document's
+#: fit (``defaults._fitted_65``).
+HEAT_PUMP_REFIT = (
+    "heat_btu_h",
+    "heat_btu_h_per_air_f",
+    "heat_btu_h_per_water_f",
+    "power_w",
+    "power_w_per_air_f",
+    "power_w_per_water_f",
+    "fan_high_below_air_f",
+    "fan_high_w",
+    "heat_domain_air_f",
+    "power_domain_air_f",
+    "power_domain_water_f",
+)
 
 
 #: What the document carries that the parameters no longer have: the
@@ -200,10 +215,12 @@ def test_the_site_example_is_that_fitted_model() -> None:
     apart), no climate (a weather station's, not the heater's record)
     and no flow its draws took the tank's water whole from nor share of
     a slower draw's cold side (the draws', not the fit's) nor the probes'
-    warmth while the compressor heats (measured apart); the site example
-    adds the installation's."""
+    warmth while the compressor heats (measured apart), and its mixing
+    valve is the one measured before the fit; the site example adds the
+    installation's, its valve and its heat pump refitted since."""
     site = site_example_params()
-    assert params_from_document(json.loads(FITTED_DOC.read_text())) == (
+    fitted = params_from_document(json.loads(FITTED_DOC.read_text()))
+    assert fitted == (
         replace(
             site,
             circulation=None,
@@ -213,9 +230,36 @@ def test_the_site_example_is_that_fitted_model() -> None:
                 undiluted_gpm=None,
                 undiluted_share=0.0,
                 meter_reads_since=(),
+                delivery_intercept_f=fitted.draw.delivery_intercept_f,
+                delivery_slope=fitted.draw.delivery_slope,
             ),
-            compressor=replace(site.compressor, running_probes_warm_f=(0, 0)),
+            compressor=replace(
+                site.compressor,
+                running_probes_warm_f=(0, 0),
+                **{
+                    name: getattr(fitted.compressor, name)
+                    for name in HEAT_PUMP_REFIT
+                },
+            ),
         )
+    )
+    # The refit of 2026-12-08, fitted under the water's heat and stated
+    # against the constant: restated, the fit's own terms come back.
+    c = site.compressor
+    assert (
+        c.heat_btu_h,
+        c.heat_btu_h_per_air_f,
+        c.heat_btu_h_per_water_f,
+    ) == pytest.approx((4602.300, 46.365, -22.220), abs=1e-3)
+    assert (c.power_w, c.power_w_per_air_f, c.power_w_per_water_f) == (
+        pytest.approx((405.066, 1.273, 2.679), abs=1e-3)
+    )
+    assert c.fan_high_below_air_f == 59.0
+    assert c.fan_high_w == pytest.approx(32.981, abs=1e-3)
+    assert c.heat_domain_air_f == (50.0, 89.0)
+    assert c.power_domain_air_f == (48.0, 90.0)
+    assert (site.draw.delivery_intercept_f, site.draw.delivery_slope) == (
+        SITE_VALVE
     )
     assert site.circulation == SITE_CIRCULATION
     assert site.compressor.running_probes_warm_f == SITE_RUNNING_PROBES_WARM_F

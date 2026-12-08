@@ -101,11 +101,18 @@ qualified:
 
 * **The valve regulates.** In the last draw the lower tank fell 23 degF
   and the delivered water held at 120-121 degF.
-* **Its output follows the tank.** A line through the five full plateaus
-  is ``delivered = 53.56 + 0.485 * upper probe`` (degF), within 1.5 degF
-  of each. The slope's 95 % interval is 0.29-0.68. Over 16 full-plateau
-  draws up to 2026-09-26 it was 0.435 (0.23-0.64). The cold supply's
-  temperature explains little of it.
+* **Its output follows the tank, a little.** Over the plateaus of 151
+  long draws from 2026-09-16 to 2026-12-08, ``delivered = 93.07 + 0.183 *
+  upper probe`` (degF), never above the tank, with a mean absolute error
+  of 1.38 degF. The slope's 95 % interval is 0.154-0.266. From a 120
+  degF tank to a 140 degF one the delivery rises from about 115.0 to
+  118.7 degF. The first five plateaus alone gave ``53.56 + 0.485 * upper
+  probe``, which ran up to 3 degF warm at a hot tank.
+* **It falls with the air beside it.** At the same tank the delivery
+  fell about 3.5 degF from mid-September to late November, 0.19 degF per
+  degF of the air beside the heater. The cold supply's temperature adds
+  nothing once the air is counted. The line is the season's average,
+  about 0.3 degF cool in September and 1.1 degF warm in December.
 * **During circulation the valve passes tank water.** On that
   installation the circulation return joins the cold line that feeds the
   valve's cold port, so with the pump running and no draw the valve has

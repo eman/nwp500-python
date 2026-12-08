@@ -53,6 +53,12 @@ def params() -> HeaterParams:
     return site_example_params()
 
 
+#: A bath the scenario's tank (111/107 °F) falls short of: its 49 gal
+#: above the line, the valve passing the tank's own water there, are
+#: under the 58.8 delivered gallons 50 metered stand for.
+SHORT_BATH_GAL = 50.0
+
+
 def _scenario(**kw: Any) -> Scenario:
     base: dict[str, Any] = {
         "start": T0,
@@ -247,14 +253,18 @@ class TestTimeToReady:
         assert r.bath.ready
         assert {m.ready_in_minutes for m in r.bath.by_mode} == {0.0}
         assert r.defaults_used == ("bath_gal=28.7", "shower_gal=12.0")
-        assert r.showers.ready_for_whole == int(r.deliverable_gal // 12.0)
-        assert r.bath.ready_for_whole == int(r.deliverable_gal // 28.7)
+        assert r.showers.ready_for_whole == int(
+            r.deliverable_gal // r.showers.volume_gal
+        )
+        assert r.bath.ready_for_whole == int(
+            r.deliverable_gal // r.bath.volume_gal
+        )
         assert r.bath.ready_for_whole >= 1
 
     def test_a_short_tank_has_a_time_in_each_mode(
         self, params: HeaterParams
     ) -> None:
-        r = time_to_ready(_scenario(), params, bath_gal=40.0)
+        r = time_to_ready(_scenario(), params, bath_gal=SHORT_BATH_GAL)
         assert not r.bath.ready
         rows = {m.mode: m for m in r.bath.by_mode}
         assert r.bath.ready_in_minutes == rows["heat_pump"].ready_in_minutes
@@ -353,7 +363,7 @@ class TestTimeToReady:
         """Each row is the scenario walked with that mode written at its
         start to the first instant its layers deliver the bath."""
         s = _scenario()
-        r = time_to_ready(s, params, bath_gal=40.0)
+        r = time_to_ready(s, params, bath_gal=SHORT_BATH_GAL)
         rows = {m.mode: m for m in r.bath.by_mode}
         electric = s.model_copy(
             update={
@@ -383,9 +393,10 @@ class TestTimeToReady:
                 params, p.upper_f, p.lower_f, p.layers_f, inlet_f=mains
             ).gal
 
-        assert gal(point) >= 40.0
+        bath = r.bath.volume_gal
+        assert gal(point) >= bath
         # The first: no earlier instant of the walk delivers it.
-        assert all(gal(p) < 40.0 for p in walk.points if p.at < then)
+        assert all(gal(p) < bath for p in walk.points if p.at < then)
         wh = sum(
             (p.input_wh or 0.0) + p.element_wh
             for p in walk.points
@@ -403,11 +414,11 @@ class TestTimeToReady:
     ) -> None:
         """Each row's own mode replaces the scenario's write at the
         start: the heat pump's row is the heat pump's."""
-        own = time_to_ready(_scenario(), params, bath_gal=40.0)
+        own = time_to_ready(_scenario(), params, bath_gal=SHORT_BATH_GAL)
         written = time_to_ready(
             _scenario(commands=Commands(writes=(Write(at=T0, mode=2),))),
             params,
-            bath_gal=40.0,
+            bath_gal=SHORT_BATH_GAL,
         )
         rows = {m.mode: m for m in written.bath.by_mode}
         assert written.bath.by_mode == own.bath.by_mode
@@ -423,7 +434,7 @@ class TestTimeToReady:
         in force, so no element mode's write takes and every row is the
         heat pump's."""
         s = _scenario(settings=UNMARKED, schedules=Schedules(tou_enabled=True))
-        r = time_to_ready(s, params, bath_gal=40.0)
+        r = time_to_ready(s, params, bath_gal=SHORT_BATH_GAL)
         times = {m.ready_in_minutes for m in r.bath.by_mode}
         assert len(times) == 1
         assert not any(
@@ -450,7 +461,7 @@ class TestTimeToReady:
         r = time_to_ready(
             _scenario(settings=Settings(setpoint_f=140.9, mode=5)),
             params,
-            bath_gal=40.0,
+            bath_gal=SHORT_BATH_GAL,
         )
         assert "heating_not_scheduled" in r.reasons
         assert not any(m.reachable_now for m in r.bath.by_mode)

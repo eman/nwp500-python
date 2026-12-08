@@ -100,7 +100,8 @@ class TestTheMap:
         assert got.fan_high_below_air_f == 61.0
         assert isinstance(got.fan_high_below_air_f, float)
         assert got.fan_high_w == 18.2
-        assert sim.default_params().compressor.fan_high_below_air_f is None
+        # The site's fan, measured: high under 59 °F of air.
+        assert sim.default_params().compressor.fan_high_below_air_f == 59.0
         with pytest.raises(ValueError, match="fan_high_below_air_f"):
             replace(C, fan_high_below_air_f=float("nan"))
         with pytest.raises(ValueError, match="fan_high_w"):

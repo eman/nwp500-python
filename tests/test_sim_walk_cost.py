@@ -48,9 +48,10 @@ def test_a_simulation_walks_about_its_span(
     s = days_of_draws(days)
     result = sim.simulate(s, sim.site_example_params())
     assert result.simulation.heating, "the week heats"
-    # Past each start a coast walks to the end of its piece, and the
-    # walk is taken again to the start: about twice the span.
-    assert sum(walked, timedelta()) < 2.5 * s.horizon
+    # A coast searches ahead in pieces each twice the last, so it walks
+    # past the start it finds by up to its last piece, and the walk is
+    # taken again to that start: at most about three times the span.
+    assert sum(walked, timedelta()) < 3.0 * s.horizon
 
 
 #: Cases a coast cut at its look-ahead (its controller read again at
