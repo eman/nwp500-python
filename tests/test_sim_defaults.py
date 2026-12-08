@@ -141,6 +141,21 @@ def test_the_65_is_ready_to_simulate() -> None:
 FITTED_DOC = (
     Path(__file__).with_name("fixtures") / "sim" / "heater_params_fitted.json"
 )
+#: The heat pump's terms refitted on 2026-12-08, after the document's
+#: fit (``defaults._fitted_65``).
+HEAT_PUMP_REFIT = (
+    "heat_btu_h",
+    "heat_btu_h_per_air_f",
+    "heat_btu_h_per_water_f",
+    "power_w",
+    "power_w_per_air_f",
+    "power_w_per_water_f",
+    "fan_high_below_air_f",
+    "fan_high_w",
+    "heat_domain_air_f",
+    "power_domain_air_f",
+    "power_domain_water_f",
+)
 
 
 #: What the document carries that the parameters no longer have: the
@@ -202,7 +217,7 @@ def test_the_site_example_is_that_fitted_model() -> None:
     a slower draw's cold side (the draws', not the fit's) nor the probes'
     warmth while the compressor heats (measured apart), and its mixing
     valve is the one measured before the fit; the site example adds the
-    installation's, its valve refitted since."""
+    installation's, its valve and its heat pump refitted since."""
     site = site_example_params()
     fitted = params_from_document(json.loads(FITTED_DOC.read_text()))
     assert fitted == (
@@ -218,9 +233,19 @@ def test_the_site_example_is_that_fitted_model() -> None:
                 delivery_intercept_f=fitted.draw.delivery_intercept_f,
                 delivery_slope=fitted.draw.delivery_slope,
             ),
-            compressor=replace(site.compressor, running_probes_warm_f=(0, 0)),
+            compressor=replace(
+                site.compressor,
+                running_probes_warm_f=(0, 0),
+                **{
+                    name: getattr(fitted.compressor, name)
+                    for name in HEAT_PUMP_REFIT
+                },
+            ),
         )
     )
+    # The refit of 2026-12-08: the fan's high speed under 59 °F.
+    assert site.compressor.fan_high_below_air_f == 59.0
+    assert site.compressor.heat_domain_air_f == (50.0, 89.0)
     assert (site.draw.delivery_intercept_f, site.draw.delivery_slope) == (
         SITE_VALVE
     )

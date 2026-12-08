@@ -105,8 +105,8 @@ there is one stretch. Fitted over all 38, weighted by their minutes:
 **4,499 + 55.5 x (air - 65) - 15.9 x (water - 120) BTU/hr**, with the
 air between 61.2 and 88.7 degF. The heat is the climb at 8.34 BTU per
 gallon per degF; at the water's own, 8.24 at 120 degF, the same climbs
-are 4,445 + 54.8 x (air - 65) - 16.7 x (water - 120), the map the
-simulator runs (``defaults._restated``).
+are 4,445 + 54.8 x (air - 65) - 16.7 x (water - 120). The map the
+simulator runs is refitted with the autumn's colder air (below).
 
 The figure closes on the meter. Over the 28 draw-free recoveries mixed
 at both ends, the heat the tank kept plus its loss, against the
@@ -387,6 +387,24 @@ when a run's mean air is outside the fitted span; a run that dips under
 61 degF with its mean inside it reads the plane there unflagged. Measuring it needs a winter with the draw
 detector running.
 
+**Measured from the autumn of 2026.** From 2026-10-27 to 12-07 the
+air beside the heater fell to 48-64 degF, with the draw detector
+running. 14 draw-free climbs with the tank mixed came in air under
+61 degF, 4 of them under 55 degF. The map above read their heat
+5.6 % low under 55 degF and 8.1 % low at 55-61 degF, and walked whole
+recoveries in that air 10-11 % longer than the record's. Refitted
+over the 54 such climbs from 2026-04-21 to 12-07, at the water's own
+heat, the map is **4,602 + 46.4 x (air - 65) - 22.2 x (water - 120)
+BTU/hr**, the air 50.8 to 88.7 degF: 258 BTU/hr RMS against 283 for the
+earlier map on the same climbs. The heat rises less with the air than
+the warm months alone said, 1.0 % per degF, and frost still does not
+show. Walked from their recorded starts, the 66 recoveries of
+2026-09-20 to 12-08 come 0.4 minutes long on average against 10.2
+with the earlier map, and the 25 draw-free ones 9.1 minutes off
+against 12.7. The plane leaves a tilt: the recoveries in air under
+65 degF still come 2-6 minutes long on average and those over 65 degF
+9-15 short. Below 50 degF the heat is still not measured.
+
 
 Electricity per recovery
 ========================
@@ -525,7 +543,7 @@ Limits
 
 One NWP500-65, at one installation, with the air beside the heater
 between 45.9 and 89.3 degF; the heat pump's heat is measured only from
-61 degF (above). Deep recoveries were rare: 10 of 283
+50 degF, on 14 climbs under 61 degF (above). Deep recoveries were rare: 10 of 283
 metered recoveries in a year started with the tank averaging 125 degF
 or less, so the efficiency figures rest mostly on top-offs from a warm
 tank. The Energy Saver comparison is small and confounded by the

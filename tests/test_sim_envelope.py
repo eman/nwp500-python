@@ -287,13 +287,13 @@ class TestTheAnswers:
         cool = sim.forecast(
             state,
             self.SETTINGS,
-            sim.Environment(ambient_f=55.0),
+            sim.Environment(ambient_f=45.0),
             params,
             at=T0,
             target_time=at(8),
         )
         assert ctl.HEAT_PUMP_UNAVAILABLE not in cool.reasons
-        # Below the 61 °F the site's heat was fitted from.
+        # Below the 50 °F the site's heat was fitted from.
         assert HEAT_MAP_OUT_OF_DOMAIN in cool.reasons
 
     def test_a_running_cycle_in_the_cold(self) -> None:

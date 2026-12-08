@@ -788,7 +788,9 @@ against 13.75 with the plane alone, and the 29 days' electricity comes
 scenario's start, not resumed from a walk's end state, reads its fan
 from that start: what it ran at before is not given. A cold-air slope
 under a knee, tried first, read the held-out blocks 18.0 W low
-(:doc:`simulator-tried`).
+(:doc:`simulator-tried`). The site example carries the step since the
+heat pump's refit of 2026-12-08, fitted with its plane on the record to
+12-07: 59.0 degF and +33.0 W (:doc:`/reference/simulator-inputs`).
 
 Over the 29 days, five runs were under way at a day's start, 00:00
 local, on a hot tank, the lower probe at 126 to 141 degF and 22 to 128

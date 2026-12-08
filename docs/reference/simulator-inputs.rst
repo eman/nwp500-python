@@ -911,32 +911,35 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
      - 2026-10-27 to 10-29
    * - ``compressor.heat_btu_h`` and its slopes per degF of air and
        of water
-     - 4,445 BTU/hr at 65 degF air and 120 degF water; +54.8 per degF
-       of air, -16.7 per degF of water: fitted as 4,499, +55.5 and
-       -15.9 at 8.34 BTU per gallon per degF, restated at the water's
-       own (``defaults._restated``)
-     - 38 stretches of 20 minutes or more of draw-free climbs with the
-       tank mixed (3,059 minutes, 2026-04-21 to 10-22), the air 61.2 to
-       88.7 degF and the tank 114.8 to 143.3 degF: 236 BTU/hr RMS. The
-       air slope is the one ``recovery-speed`` measures on whole
-       recoveries
-       (:doc:`/explanation/recovery-speed`). Below 61 degF of air
-       the record measures no heat (its draw detector began
-       2026-04-16), and the plane is carried on: a run whose mean
-       air is under it says ``heat_map_out_of_domain``.
-     - First fitted 2026-10-26
+     - 4,602 BTU/hr at 65 degF air and 120 degF water; +46.4 per degF
+       of air, -22.2 per degF of water, fitted at the water's own heat
+     - 54 stretches of 20 minutes or more of draw-free climbs with the
+       tank mixed (4,224 minutes, 2026-04-21 to 12-07), the air 50.8 to
+       88.7 degF and the tank 114.8 to 143.3 degF: 258 BTU/hr RMS, where
+       the map of 2026-10-26 (4,445, +54.8, -16.7, fitted on the 38
+       stretches to 10-22) is 283. 14 of the stretches are in air under
+       61 degF, all from 2026-10-27 on; there that map read the heat
+       5.6 % low under 55 degF and 8.1 % low at 55 to 61, and this one
+       0.8 % high and 3.7 % low. Fitted on the stretches to 11-15 alone,
+       the map read the 10 after it at 381 BTU/hr RMS against 410. Below
+       50 degF of air the plane is carried on: a run whose mean air is
+       under it says ``heat_map_out_of_domain``.
+     - Refitted 2026-12-08
    * - ``compressor.power_w`` and its slopes
-     - 408.9 W at 65 degF air and 120 degF water; +1.02 per degF of
-       air, +2.72 per degF of the condenser's water
-     - 3,562 ten-minute blocks of metered climbs over 211 runs,
-       2026-04-16 to 10-26, each at the condenser's water on the
+     - 405.1 W at 65 degF air and 120 degF water; +1.27 per degF of
+       air, +2.68 per degF of the condenser's water, with the fan's
+       step below
+     - 4,334 ten-minute blocks of metered climbs over 282 runs,
+       2026-04-17 to 12-07, each at the condenser's water on the
        record's replay (``heat_pump_fit.in_condenser_water``), where the
-       walk reads the map: 65.8 to 143.8 degF, 4.7 degF under the lower
-       probe on average, the air 53.6 to 89.3 degF: 12.7 W RMS. Read
-       there, the map fitted on the lower probe (401.7 W, +0.21, +2.85)
-       priced these blocks at 406.9 W against the 418.2 W metered, at
-       18.1 W RMS. The runs before 2026-04-16 have no record to replay.
-     - 2026-10-29
+       walk reads the map: 53.5 to 143.9 degF, the air 48.9 to 89.3
+       degF: 12.5 W RMS, where the map of 2026-10-29 (408.8 W, +1.02,
+       +2.72, no fan step) is 16.3. That map read the blocks 6 to 9 %
+       low in air under 59 degF, and this one is within 2.1 % of the
+       meter in every band of air. Fitted on the blocks to 11-15 alone,
+       the map read the 416 after it at 21.5 W RMS against 31.7. The
+       runs before 2026-04-16 have no record to replay.
+     - Refitted 2026-12-08
    * - ``compressor.running_probes_warm_f``
      - (0.51, 0.91) degF (``SITE_RUNNING_PROBES_WARM_F``)
      - How much higher the upper and lower probes read than the water at
@@ -952,7 +955,7 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        electricity 11.41 % off against 12.66.
      - Measured 2026-10-28
    * - ``compressor.fan_high_below_air_f`` and ``fan_high_w``
-     - None and 0: the plane alone
+     - 59.0 degF and +33.0 W
      - A walk's run puts its fan at the high speed from the first
        instant the air is under the air given to the run's end, and the
        electricity is the plane's plus the step while it is. A run a
@@ -979,11 +982,15 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        the blocks of a run so, fits the plane on the low speed's and the
        step, at least 0, on the high's; with too few at the low speed,
        or too alike to place a plane, it keeps the base's map, and with
-       none at the high the base's step.
-     - 2026-11-05
+       none at the high the base's step. Over 2026-04-17 to 12-07 the
+       fan went to its high speed 57 times with the air at the heater
+       under 59.2 degF in 95 % of them; on the 590 blocks of runs whose
+       air was under 59 degF the step, fitted with the plane above,
+       is +33.0 W (+34.7 fitted on the blocks to 11-15).
+     - Measured 2026-11-05, fitted 2026-12-08
    * - ``compressor.heat_domain_air_f``, ``heat_domain_water_f``,
        ``power_domain_air_f``, ``power_domain_water_f``
-     - 61-89 and 114-144 degF; 53-90 and 65-144 degF
+     - 50-89 and 114-144 degF; 48-90 and 53-144 degF
      - The span each map was fitted over, to the whole degree. Each is
        read along its plane past it as within it; a recovery whose air
        is outside the heat's span, or whose probes' mean over its

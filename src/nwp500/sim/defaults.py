@@ -152,7 +152,10 @@ def _restated(params: HeaterParams) -> HeaterParams:
     Refitted on the record under the water's heat, 2026-04-16 to 10-26,
     the map lands within 0.1 % of the fit restated so at 120 °F, and on
     the record from 2026-09-18 the restated fit scores within 0.05 min
-    a recovery and 0.03 % of its energy of the fit under the constant."""
+    a recovery and 0.03 % of its energy of the fit under the constant.
+    The heat pump's refit of 2026-12-08, fitted under the water's heat,
+    is stated in ``_fitted_65`` against the constant, so this gives it
+    back."""
     c, loss, tank = params.compressor, params.loss, params.tank
     at_map = btu_per_gal_f(MAP_REF_WATER_F) / WATER_BTU_PER_GAL_F
     falls = (
@@ -214,30 +217,34 @@ def _fitted_65() -> HeaterParams:
             ua_bottom_btu_hr_f=0.5590393828960091,
             ua_top_btu_hr_f=0.5568139861843887,
         ),
-        # The heat's map and the run-on fitted on its record,
-        # 2025-12-28 to 2026-10-26 (``heat_pump_fit.fit_heat_pump``),
-        # the heat against the two-zone tank's loss: refitted against
-        # the loss above, from 2026-04-16, it moves 0.5 % at 65 °F air
-        # and 120 °F water and under 0.9 % across its span (4,478
-        # BTU/h, +55.9 per °F of air, -16.4 per °F of water). The
-        # power's map fitted on 3,562 metered climb blocks of 211 runs,
-        # 2026-04-16 to 10-26, at the condenser's water on the record's
-        # replay through the tank above
-        # (``heat_pump_fit.in_condenser_water``), where the walk reads
-        # it: 4.7 °F under the lower probe on average.
+        # The heat pump refitted on its record, 2026-04-22 to 12-08
+        # (``heat_pump_fit.fit_heat_pump``), with the fan's high speed
+        # under 59 °F of air: the heat on 54 draw-free climbs with the
+        # tank mixed, 14 of them in air under 61 °F, fitted under the
+        # water's heat (4,602 BTU/h at 65 °F air and 120 °F water,
+        # +46.4 per °F of air, -22.2 per °F of water) and stated here
+        # against the constant, which ``_restated`` gives back; the
+        # power on 4,334 metered climb blocks of 282 runs at the
+        # condenser's water on the record's replay through the tank
+        # above (``heat_pump_fit.in_condenser_water``), where the walk
+        # reads it, the high speed's step on the 590 blocks of runs
+        # whose air was under 59 °F. The run-on is the fit of
+        # 2026-10-26 (the refit's own is the same 0.9 °F).
         compressor=CompressorParams(
-            heat_btu_h=4499.436604500702,
-            heat_btu_h_per_air_f=55.49795247502065,
-            heat_btu_h_per_water_f=-15.948333659761246,
+            heat_btu_h=4658.822120386562,
+            heat_btu_h_per_air_f=46.93421560539492,
+            heat_btu_h_per_water_f=-21.523945483644745,
             heat_btu_h_per_air_water_f=0.0,
-            power_w=408.82790749208425,
-            power_w_per_air_f=1.023669362351011,
-            power_w_per_water_f=2.7232689098605563,
+            power_w=405.0664550135194,
+            power_w_per_air_f=1.2731002430017293,
+            power_w_per_water_f=2.678621956416966,
             power_w_per_air_water_f=0.0,
-            heat_domain_air_f=(61.0, 89.0),
+            fan_high_below_air_f=59.0,
+            fan_high_w=32.98117785140214,
+            heat_domain_air_f=(50.0, 89.0),
             heat_domain_water_f=(114.0, 144.0),
-            power_domain_air_f=(53.0, 90.0),
-            power_domain_water_f=(65.0, 144.0),
+            power_domain_air_f=(48.0, 90.0),
+            power_domain_water_f=(53.0, 144.0),
             start_hold_after_min=(15.0, 60.0, 180.0, 720.0),
             start_hold_min=(0.0, 0.0, 0.0, 0.0, 0.0),
         ),
@@ -412,8 +419,9 @@ def site_example_params(volume_code: int = VOLUME_65) -> HeaterParams:
     house meter (``SITE_METER_READS_SINCE``), probes' warmth while its
     compressor heats (``SITE_RUNNING_PROBES_WARM_F``) and circulation
     (``SITE_CIRCULATION``) included: a
-    snapshot of its fit of 2026-10-11, the heat pump's performance map
-    fitted on 2026-10-26 and the layered tank's terms on 2026-10-27.
+    snapshot of its fit of 2026-10-11, the layered tank's terms fitted
+    on 2026-10-27 and the heat pump's performance map refitted on
+    2026-12-08.
     Several of its values move with every refit there (the
     circulation's displaced volume and flow, the heat pump's map, the
     tank's losses), so read it as an example, not as that
