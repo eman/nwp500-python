@@ -26,6 +26,7 @@ models; ``sim.codec`` reads and writes scenarios as JSON documents.
 from nwp500.sim.api import (
     RunningStart,
     active_cycle,
+    deliverable_along,
     element_mode,
     forecast,
     next_recovery,
@@ -137,6 +138,7 @@ __all__ = (
     "Write",
     "carry_on",
     "default_params",
+    "deliverable_along",
     "element_mode",
     "active_cycle",
     "forecast",
