@@ -23,16 +23,15 @@ gallon of hot water holds less heat per degree than a cold one
 and the tank loses that hot water while taking cold back in at the
 bottom.
 
-**`T_del` is not a constant.** A gauge cam on the valve outlet
-(2026-09-16/17, five full draw plateaus) reads ~114-116 °F with a
-124-131 °F tank and ~120-122 °F with a 138-140 °F tank: about half a
-degree of delivery per degree of upper zone. :func:`delivery_temp_f`
-carries that as a line in `T_upper`. A hotter tank gives up
-proportionally less water for the same shower, but not in full: with
-the measured slope, a hotter tank makes a draw cost somewhat more
-heat. Below `T_del` the valve has nothing to blend with and passes
-tank water straight through; on the measured line that is below
-about 104 °F.
+**`T_del` is not a constant.** A gauge cam on the valve outlet, over
+151 long draws of 2026-09-16..12-08, reads about 115 °F with a 120 °F
+tank and about 119 °F with a 140 °F tank: about a fifth of a degree of
+delivery per degree of upper zone. :func:`delivery_temp_f` carries
+that as a line in `T_upper`. A hotter tank gives up proportionally
+less water for the same shower, but not in full: with the measured
+slope, a hotter tank makes a draw cost somewhat more heat. Below
+`T_del` the valve has nothing to blend with and passes tank water
+straight through; on the measured line that is below about 114 °F.
 """
 
 from nwp500.sim.physics.water import heat_f
