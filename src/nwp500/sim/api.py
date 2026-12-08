@@ -583,6 +583,40 @@ def running_start(
     return RunningStart(running_hold=max(0.0, hold - ran))
 
 
+def deliverable_along(
+    result: SimulationResult,
+    params: HeaterParams,
+    *,
+    inlet_f: float | None = None,
+) -> tuple[tuple[datetime, float], ...]:
+    """The deliverable gallons at each of ``result``'s points
+    (``delivery.deliverable`` on the point's layers, its probes'
+    profile without them), as ``(at, gal)`` in the path's order: the
+    tank at the instants a window's draws come, with the heat made by
+    then counted, where ``DrawWindowResult.deliverable_gal`` is the
+    window's onset alone. A draw's instant has two points, before and
+    after it. The mains is ``inlet_f``, else the parameters' on each
+    point's day (``DrawParams.mains_on``), as a scenario with no inlet
+    of its own (``Environment.inlet_f``) gives its windows: pass the
+    scenario's inlet when it has one. Computed when asked, not by the
+    walk."""
+    return tuple(
+        (
+            p.at,
+            deliverable(
+                params,
+                p.upper_f,
+                p.lower_f,
+                p.layers_f,
+                inlet_f=params.draw.mains_on(p.at.date())
+                if inlet_f is None
+                else inlet_f,
+            ).gal,
+        )
+        for p in result.points
+    )
+
+
 def simulate(
     scenario: Scenario,
     params: HeaterParams,

@@ -1156,6 +1156,23 @@ water through the mixing valve (``delivery.delivery_f``);
 ``result.delivery`` and ``sa.path(result)`` give it along the whole
 walk.
 
+**Later in the window.** A window can stay open for hours, and a
+recovery may finish inside it before its draws come. To judge the tank
+at the time the draws are expected, with the heat made by then
+counted, read the deliverable gallons along the path:
+
+.. code-block:: python
+
+   along = dict(sim.deliverable_along(r, params))
+   print(along[w.start], along[draw_time])  # any instant of the path
+
+Each point is ``delivery.deliverable`` on that point's layers, as the
+window's own ``deliverable_gal`` is at its onset. An instant with a draw
+has two points, before and after it, and ``dict`` keeps the one after.
+The mains is the parameters' on each point's day; if the scenario
+gives its own inlet (``Environment.inlet_f``), pass it as ``inlet_f``
+so the gallons agree with the window's.
+
 
 Improve accuracy
 ================
