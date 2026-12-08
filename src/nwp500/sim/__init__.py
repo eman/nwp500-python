@@ -24,12 +24,14 @@ models; ``sim.codec`` reads and writes scenarios as JSON documents.
 """
 
 from nwp500.sim.api import (
+    RunningStart,
     active_cycle,
     element_mode,
     forecast,
     next_recovery,
     readiness,
     recovery,
+    running_start,
     simulate,
     standby,
     time_to_ready,
@@ -122,6 +124,7 @@ __all__ = (
     "Forecast",
     "RecoveryResult",
     "ReservationEntry",
+    "RunningStart",
     "Scenario",
     "Schedules",
     "Settings",
@@ -140,6 +143,7 @@ __all__ = (
     "next_recovery",
     "readiness",
     "recovery",
+    "running_start",
     "simulate",
     "site_example_params",
     "standby",
