@@ -180,7 +180,8 @@ def plan_entries(
     accepted: list[tuple[int, int, int | None]] = []
     rejections: list[SegmentRejection] = []
     first = _first_minute(start)
-    for k in sorted(range(len(plan)), key=lambda k: plan[k].start):
+    starts: list[datetime] = [s.start for s in plan]
+    for k in sorted(range(len(plan)), key=starts.__getitem__):
         s = plan[k]
         if span(start, s.start) >= WEEK:
             raise ValueError(
