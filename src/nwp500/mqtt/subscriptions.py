@@ -289,6 +289,15 @@ class MqttSubscriptionManager:
             _logger.error(f"Failed to parse message payload: {e}")
             log_payload("recv", topic, payload)
             return
+        if not isinstance(message, dict):
+            # Every message the cloud sends is a JSON object, and every
+            # step below reads it as one.
+            _logger.error(
+                "Ignoring a message on %s: not a JSON object",
+                redact_topic(topic),
+            )
+            log_payload("recv", topic, payload)
+            return
 
         log_payload("recv", topic, message)
 

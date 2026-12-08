@@ -488,6 +488,8 @@ class NavienAuthClient:
             f"{self.base_url}{endpoint}", json=payload, headers=headers
         ) as response:
             data = await response.json()
+            if not isinstance(data, dict):
+                raise ValueError("reply is not a JSON object")
             code = data.get("code", response.status)
             return data, code, data.get("msg", ""), response.ok
 
@@ -1175,21 +1177,26 @@ async def refresh_access_token(refresh_token: str) -> AuthTokens:
     resolver = aiohttp.ThreadedResolver()
     connector = aiohttp.TCPConnector(resolver=resolver)
     timeout = aiohttp.ClientTimeout(total=30)
-    async with (
-        aiohttp.ClientSession(connector=connector, timeout=timeout) as session,
-        session.post(url, json=payload) as response,
-    ):
-        response_data = await response.json()
+    with _reply_errors(TokenRefreshError, "token refresh", "refresh"):
+        async with (
+            aiohttp.ClientSession(
+                connector=connector, timeout=timeout
+            ) as session,
+            session.post(url, json=payload) as response,
+        ):
+            response_data = await response.json()
+            if not isinstance(response_data, dict):
+                raise ValueError("reply is not a JSON object")
 
-        code = response_data.get("code", response.status)
-        msg = response_data.get("msg", "")
+            code = response_data.get("code", response.status)
+            msg = response_data.get("msg", "")
 
-        if code != 200 or not response.ok:
-            raise TokenRefreshError(
-                f"Failed to refresh token: {msg}",
-                status_code=code,
-                response=response_data,
-            )
+            if code != 200 or not response.ok:
+                raise TokenRefreshError(
+                    f"Failed to refresh token: {msg}",
+                    status_code=code,
+                    response=response_data,
+                )
 
-        data = response_data.get("data", {})
-        return AuthTokens.model_validate(data)
+            data = response_data.get("data", {})
+            return AuthTokens.model_validate(data)
