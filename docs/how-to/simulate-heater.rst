@@ -727,6 +727,23 @@ starting at or after its end and it is ``simulate``'s. Walks made with
 carried on with the same, passed to ``carry_on``; TOU windows given in
 force (``tou_windows_in_force``) are the tail's, over its span.
 
+**Without a tail.** For a quicker comparison over one span, price the
+heat each walk leaves in the tank instead of walking it on.
+``sim.stored_kwh`` gives the heat above the line in a walk's end state,
+the same way for every walk:
+
+.. code-block:: python
+
+   for name, r in zip(["as it stands", "eco"], walks):
+       left = sim.stored_kwh(params, r.end_state)  # kWh above 105 degF
+       print(name, r.input_wh, left)
+
+Each layer warmer than the line counts its gallons times the water's
+heat between the line and it; a layer at or under the line counts none.
+The line is the readiness line (``ReadinessParams.line_f``) unless you
+pass ``line_f``, a tank temperature. It prices the heat alone: a tank
+left hot also loses more before it's used, which only a tail sees.
+
 
 Weigh candidates over many households
 =====================================
