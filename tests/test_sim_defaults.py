@@ -200,10 +200,12 @@ def test_the_site_example_is_that_fitted_model() -> None:
     apart), no climate (a weather station's, not the heater's record)
     and no flow its draws took the tank's water whole from nor share of
     a slower draw's cold side (the draws', not the fit's) nor the probes'
-    warmth while the compressor heats (measured apart); the site example
-    adds the installation's."""
+    warmth while the compressor heats (measured apart), and its mixing
+    valve is the one measured before the fit; the site example adds the
+    installation's, its valve refitted since."""
     site = site_example_params()
-    assert params_from_document(json.loads(FITTED_DOC.read_text())) == (
+    fitted = params_from_document(json.loads(FITTED_DOC.read_text()))
+    assert fitted == (
         replace(
             site,
             circulation=None,
@@ -213,9 +215,14 @@ def test_the_site_example_is_that_fitted_model() -> None:
                 undiluted_gpm=None,
                 undiluted_share=0.0,
                 meter_reads_since=(),
+                delivery_intercept_f=fitted.draw.delivery_intercept_f,
+                delivery_slope=fitted.draw.delivery_slope,
             ),
             compressor=replace(site.compressor, running_probes_warm_f=(0, 0)),
         )
+    )
+    assert (site.draw.delivery_intercept_f, site.draw.delivery_slope) == (
+        SITE_VALVE
     )
     assert site.circulation == SITE_CIRCULATION
     assert site.compressor.running_probes_warm_f == SITE_RUNNING_PROBES_WARM_F

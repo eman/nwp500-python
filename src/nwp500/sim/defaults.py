@@ -65,9 +65,10 @@ OUTSIDE_IN = (
 _IN3_PER_GAL = 231.0
 
 #: One installation's thermostatic mixing valve: delivered water at
-#: 53.56 + 0.485 × the upper zone, °F, never above the tank. Measured
-#: from five plateaus at a gauge on its outlet, 2026-09-16/17.
-SITE_VALVE = (53.56, 0.485)
+#: 93.07 + 0.183 × the upper zone, °F, never above the tank. Fitted on
+#: the plateaus of 151 long draws at a gauge on its outlet,
+#: 2026-09-16..12-08 (``physics.draw.DEFAULT_TMV_DELIVERY_SLOPE``).
+SITE_VALVE = (93.07, 0.183)
 #: No mixing valve: the tap gets the tank's own water.
 NO_VALVE = (0.0, 1.0)
 #: The flow from which that installation's draws took the tank's water
@@ -254,8 +255,8 @@ def _fitted_65() -> HeaterParams:
             upper_dead_time_min=1.21,
         ),
         draw=DrawParams(
-            delivery_intercept_f=53.56,
-            delivery_slope=0.485,
+            delivery_intercept_f=93.07,
+            delivery_slope=0.183,
             inlet_temp_f=DEFAULT_INLET_TEMP_F,
             inlet_from_probe=True,
             climate_f=SITE_CLIMATE,

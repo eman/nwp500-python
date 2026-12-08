@@ -8,6 +8,21 @@ Unreleased
 Fixed
 -----
 
+- **The site example's mixing valve is refitted on 151 long draws.**
+  ``SITE_VALVE`` and ``site_example_params``' delivery line are
+  ``93.07 + 0.183 × upper zone`` °F, never above the tank, fitted on the
+  plateaus of every long draw at the valve's outlet from 2026-09-16 to
+  2026-12-08. The five-plateau line it replaces, ``53.56 + 0.485 ×
+  upper zone``, rose with the tank more than twice as fast as the
+  record and ran up to 3 °F warm at a hot tank: 120.0 °F at a 137 °F
+  tank, where the record shows 118.1 °F. The delivery's mean absolute
+  error falls from 2.02 to 1.38 °F. Below about 114 °F of tank the
+  valve now passes the tank's own water, as the record shows, so a
+  tank there delivers more gallons above the line than before. Scored
+  on the same recorded events, the probes after a draw and the
+  recoveries are no worse. The delivery still falls about 1 °F per
+  5 °F of the air beside the heater over the season; see "The valve
+  regulates" in :doc:`/explanation/draws`.
 - **Credentials stay out of reprs, errors and logs.** ``AuthTokens``
   leaves its tokens and AWS keys out of ``repr()``, and neither it nor
   ``AuthenticationResponse`` quotes the reply in a validation error, so

@@ -813,7 +813,7 @@ water at ``intercept + slope x upper zone``, never above the tank. ``with_valve(
 delivery_f)`` sets a valve that delivers ``delivery_f`` degF, the
 tank's own water while the tank is cooler (the line ``(delivery_f,
 0)``). ``NO_VALVE`` is ``(0, 1)``; ``SITE_VALVE`` that installation's
-``(53.56, 0.485)``. Each field says whether it
+``(93.07, 0.183)``. Each field says whether it
 describes the heater or the installation (``params.scope_of``) and,
 where it matters, the frame it was fitted in (``params.note_of``):
 
@@ -1110,9 +1110,9 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
      - Value
      - Evidence
    * - ``draw.inlet_temp_f``, the valve line
-     - 72.4 degF, (53.56, 0.485)
-     - Long-draw plateaus on the cold supply, and five plateaus at the
-       valve outlet (:doc:`/explanation/draws`). ``default_params``
+     - 72.4 degF, (93.07, 0.183)
+     - Long-draw plateaus on the cold supply, and 151 long-draw plateaus
+       at the valve outlet (:doc:`/explanation/draws`). ``default_params``
        takes no valve and the rating test's 58 degF
        (``RATING_INLET_F``, 10 CFR 430, Subpart B, Appendix E).
    * - ``draw.climate_f``

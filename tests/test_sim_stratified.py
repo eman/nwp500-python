@@ -12,7 +12,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from nwp500.sim import default_params
+from nwp500.sim import default_params, defaults
 from nwp500.sim.params import (
     LossParams,
     TankParams,
@@ -28,7 +28,7 @@ from nwp500.sim.units import BTU_PER_WH, WATER_BTU_PER_GAL_F
 P = replace(default_params(), tank=TankParams(), loss=LossParams())
 L = S.layout(P)
 T0 = datetime(2026, 1, 10, 6, 3, 17, tzinfo=UTC)
-SITE_VALVE = (53.56, 0.485)
+SITE_VALVE = defaults.SITE_VALVE
 
 temps = st.floats(40.0, 160.0)
 profiles = st.lists(temps, min_size=12, max_size=12).map(

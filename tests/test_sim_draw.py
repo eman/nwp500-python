@@ -55,18 +55,19 @@ class TestHotFraction:
 
 class TestTheValve:
     def test_the_line_reproduces_the_gauge_plateaus(self) -> None:
-        """The five full draw plateaus from the gauge cam, each
-        within the dial's ±1.5 °F."""
+        """The long draws' plateaus at the gauge cam, 2026-09-16..12-08,
+        binned by 5 °F of tank: each bin's median tank and median
+        plateau (7, 11, 32, 25, 58 and 8 draws), within 1 °F."""
         for t_upper, plateau in (
-            (123.8, 114.2),
-            (125.8, 114.6),
-            (130.5, 115.6),
-            (139.5, 121.8),
-            (138.2, 120.4),
+            (117.1, 115.2),
+            (123.6, 115.6),
+            (127.9, 116.1),
+            (132.8, 117.3),
+            (137.8, 118.1),
+            (140.5, 118.8),
         ):
-            assert delivery_temp_f(t_upper, *SITE) == pytest.approx(
-                plateau, abs=1.5
-            )
+            delivered = min(t_upper, delivery_temp_f(t_upper, *SITE))
+            assert delivered == pytest.approx(plateau, abs=1.0)
 
     def test_no_valve_delivers_the_tank(self) -> None:
         assert delivery_temp_f(131.0) == 131.0
