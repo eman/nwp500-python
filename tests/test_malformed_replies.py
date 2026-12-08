@@ -63,11 +63,15 @@ async def test_api_reply_not_a_json_object(reply: Any) -> None:
 @pytest.mark.parametrize(
     ("method", "data"),
     [
-        ("list_devices", None),
         ("list_devices", "x"),
         ("list_devices", [1]),
+        # Empty but not a list: not read as no devices.
+        ("list_devices", {}),
+        ("list_devices", ""),
         ("list_simple_devices", 5),
+        ("list_simple_devices", False),
         ("get_user_profile", "x"),
+        ("get_user_profile", ""),
         ("get_push_settings", "x"),
         ("get_display_preferences", {"a": 1}),
     ],
@@ -86,10 +90,23 @@ async def test_api_data_of_the_wrong_shape(method: str, data: Any) -> None:
 
 
 @pytest.mark.asyncio
-async def test_api_data_of_the_wrong_shape_with_arguments() -> None:
-    api = _api({"code": 200, "data": {"firmwares": 3}})
+@pytest.mark.parametrize("firmwares", [3, {}, ""])
+async def test_api_data_of_the_wrong_shape_with_arguments(
+    firmwares: Any,
+) -> None:
+    api = _api({"code": 200, "data": {"firmwares": firmwares}})
     with pytest.raises(APIError, match="/device/firmware/info"):
         await api.get_firmware_info("aabbccddeeff")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", [{"code": 200}, {"code": 200, "data": None}])
+async def test_api_no_data_is_an_empty_result(reply: dict[str, Any]) -> None:
+    api = _api(reply)
+    assert await api.list_devices() == []
+    assert await api.list_simple_devices() == []
+    assert await api.get_firmware_info("aabbccddeeff") == []
+    assert await api.get_display_preferences("aabbccddeeff", "x") == []
 
 
 @pytest.mark.asyncio

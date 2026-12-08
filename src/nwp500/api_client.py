@@ -8,7 +8,7 @@ import contextlib
 import logging
 from collections.abc import Generator
 from datetime import date
-from typing import Any, Self
+from typing import Any, Self, cast
 
 import aiohttp
 
@@ -49,6 +49,24 @@ def _reply_shape(endpoint: str) -> Generator[None]:
     except (ValueError, TypeError, AttributeError, KeyError) as e:
         _logger.error("Unexpected %s response: %s", endpoint, type(e).__name__)
         raise APIError(f"Invalid response format from {endpoint}") from e
+
+
+def _as_list(value: Any) -> list[Any]:
+    """A reply's list; ``None`` (or a missing key) is an empty one."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise TypeError(f"expected a list, got {type(value).__name__}")
+    return cast(list[Any], value)
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    """A reply's object; ``None`` (or a missing key) is an empty one."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise TypeError(f"expected an object, got {type(value).__name__}")
+    return cast(dict[str, Any], value)
 
 
 __all__ = [
@@ -325,7 +343,7 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/device/list"):
-            devices_data = response.get("data", [])
+            devices_data = _as_list(response.get("data"))
             devices = [Device.model_validate(d) for d in devices_data]
 
         _logger.info(f"Retrieved {len(devices)} device(s)")
@@ -399,8 +417,8 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/device/firmware/info"):
-            data = response.get("data", {})
-            firmwares_data = data.get("firmwares", [])
+            data = _as_dict(response.get("data"))
+            firmwares_data = _as_list(data.get("firmwares"))
             firmwares = [FirmwareInfo.model_validate(f) for f in firmwares_data]
 
         _logger.info(f"Retrieved firmware info: {len(firmwares)} firmware(s)")
@@ -496,8 +514,8 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/device/tou/convert"):
-            data = response.get("data", {})
-            tou_list = data.get("touInfo", [])
+            data = _as_dict(response.get("data"))
+            tou_list = _as_list(data.get("touInfo"))
             plans = [ConvertedTOUPlan.model_validate(item) for item in tou_list]
 
         _logger.info("Converted %d rate plans to device format", len(plans))
@@ -700,7 +718,7 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/device/tou/manufacture-id"):
-            data = response.get("data") or {}
+            data = _as_dict(response.get("data"))
             manufacture_id = str(data.get("manufactureId") or "")
 
         _logger.info("Retrieved manufacture ID for device")
@@ -741,7 +759,9 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/user/get-push-settings"):
-            settings = PushSettings.model_validate(response.get("data") or {})
+            settings = PushSettings.model_validate(
+                _as_dict(response.get("data"))
+            )
 
         _logger.info("Retrieved push settings for device")
         return settings
@@ -930,7 +950,7 @@ class NavienAPIClient:
         with _reply_shape(f"/device/{kind}/history"):
             entries = [
                 MaintenanceHistoryEntry.model_validate(item)
-                for item in response.get("data") or []
+                for item in _as_list(response.get("data"))
             ]
 
         _logger.info("Retrieved %d %s history entries", len(entries), kind)
@@ -1041,7 +1061,7 @@ class NavienAPIClient:
         with _reply_shape("/device/preferences/format"):
             preferences = [
                 DisplayPreferences.model_validate(item)
-                for item in response.get("data") or []
+                for item in _as_list(response.get("data"))
             ]
 
         _logger.info("Retrieved %d display preference(s)", len(preferences))
@@ -1120,7 +1140,7 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/user/info"):
-            profile = UserProfile.model_validate(response.get("data") or {})
+            profile = UserProfile.model_validate(_as_dict(response.get("data")))
 
         _logger.info("Retrieved profile for %s", profile.user_email)
         return profile
@@ -1156,7 +1176,9 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/firmware/info"):
-            detail = FirmwareDetail.model_validate(response.get("data") or {})
+            detail = FirmwareDetail.model_validate(
+                _as_dict(response.get("data"))
+            )
 
         _logger.info("Retrieved firmware detail for code %s", sw_code)
         return detail
@@ -1211,13 +1233,13 @@ class NavienAPIClient:
         )
 
         with _reply_shape("/device/error/list"):
-            data = response.get("data") or {}
+            data = _as_dict(response.get("data"))
             time_zone = data.get("timeZone")
             entries = [
                 DeviceErrorHistoryEntry.model_validate(
                     {**item, "timeZone": time_zone}
                 )
-                for item in data.get("errorInfo") or []
+                for item in _as_list(data.get("errorInfo"))
             ]
 
         _logger.info("Retrieved %d error history entries", len(entries))
@@ -1331,7 +1353,7 @@ class NavienAPIClient:
         with _reply_shape("/device/simple-list"):
             devices = [
                 SimpleDevice.model_validate(item)
-                for item in response.get("data") or []
+                for item in _as_list(response.get("data"))
             ]
 
         _logger.info("Retrieved %d device(s) (simple list)", len(devices))
@@ -1443,7 +1465,9 @@ async def get_app_version(
         raise APIError("Invalid response format: not an object", code=status)
 
     code = response_data.get("code", status)
-    data = response_data.get("data") or {}
+    data = response_data.get("data")
+    if data is None:
+        data = {}
 
     if code == 200 and isinstance(data, dict):
         with _reply_shape("/app/version"):
