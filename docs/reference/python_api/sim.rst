@@ -223,6 +223,10 @@ Hot water and calibration
 :doc:`heater` (``HeaterProfile``, ``check``, ``COMMAND_KEYS``,
 ``COMMAND_RANGES``, ``MODES`` and the rest).
 
+.. automodule:: nwp500.sim_plan
+   :members: plan_entries, segment_results, PlanSegment, PlanEntries,
+      SegmentRejection, SegmentResult, POWER_OFF, WEEK
+
 .. automodule:: nwp500.sim.draw_forecast
    :members: ForecastSlot, check_issue, covers, shifted, draw_profile,
       DrawProfile, ExpectedDraw, heater_draw_windows, ForecastWindow,

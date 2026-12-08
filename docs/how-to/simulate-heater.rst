@@ -1676,6 +1676,48 @@ the simulator's form or the device's), writes (``Commands.writes``) and
 the profile's commands (``Commands.vacation``, ``power``,
 ``anti_legionella``, ``tou``, ``demand_response``).
 
+**A plan of segments.** A plan held as segments, each from its
+``start`` with a ``mode`` (a profile mode's name, ``power_off`` for
+Power Off, none to keep the one before) and a ``setpoint_f``, is laid
+out as reservation entries with ``nwp500.sim_plan.plan_entries``, and
+the walk's answer read back segment by segment with
+``segment_results``:
+
+.. code-block:: python
+
+   from nwp500 import sim_plan
+
+   plan = sim_plan.plan_entries(segments, start, until, "America/Los_Angeles",
+                           profile)
+   scenario = scenario.model_copy(update={
+       "commands": scenario.commands.model_copy(
+           update={"reservations": plan.entries}),
+   })
+   for segment, done in zip(segments, sim_plan.segment_results(
+           sim.simulate(scenario, params), plan)):
+       print(segment["start"], done.status, done.fired_at,
+             done.mode_dropped_at)
+
+Each segment is one entry at its start's minute in the zone given,
+truncated, with its mode and its setpoint, held to the device's half
+degree Celsius. A Power Off entry keeps the heater's own setpoint. The
+first segment without a mode takes ``mode=`` (the heater's mode at the
+start; Heat Pump when not given). Of the segments that start before the
+walk, the last fires at the walk's first whole minute and the earlier
+ones are ``superseded``. A segment whose setpoint is outside the
+profile's range is rejected ``out_of_bounds``, and one whose mode no
+entry can write (Vacation, or a name the profile doesn't list)
+``mode_not_allowed``: ``plan.rejections`` names each by its place in
+``segments``. Like segments are not merged and the entries are not
+counted against the device's list, so trim the plan first if it has to
+fit. Entries repeat weekly, so a walk can span a week at most.
+
+A segment's ``status`` is ``fired`` (``fired_at`` its minute),
+``skipped`` (its minute came in Vacation), ``pending`` (it falls at or
+after the walk's end), ``superseded`` or ``rejected``.
+``mode_dropped_at`` is when the heater dropped the mode the segment
+wrote, as a TOU window's opening drops an element mode.
+
 To keep a ``next_recovery`` answer and reuse it later, age it with
 ``sim.recovery_as_of(rec, computed_at, now)``. Otherwise its start
 comes late and the part of the coast that has already happened is

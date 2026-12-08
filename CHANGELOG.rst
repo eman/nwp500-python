@@ -8,6 +8,18 @@ Unreleased
 Added
 -----
 
+- **A plan of segments as reservation entries.**
+  ``nwp500.sim_plan.plan_entries(segments, start, until, tz, profile)``
+  lays a plan
+  of segments (each from its ``start``, with a mode, ``power_off``
+  among them, and a setpoint) out as reservation entries for
+  ``Commands.reservations``, with the segments it rejects
+  (``out_of_bounds``, ``mode_not_allowed``).
+  ``sim_plan.segment_results(result, plan)`` reads the walk back per
+  segment: ``fired``, ``skipped``, ``pending``, ``superseded`` or
+  ``rejected``, when it fired, and when the heater dropped its mode.
+  See "Plan with the heater profile" in
+  :doc:`/how-to/simulate-heater`.
 - **A walk that starts with the compressor running.**
   ``sim.running_start``, given the scenario and when the run started,
   returns ``simulate``'s ``running_hold`` and ``running_starts`` as a

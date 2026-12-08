@@ -1,0 +1,220 @@
+"""A plan's segments as reservation entries, and what the heater did
+with each (``sim_plan.plan_entries``, ``sim_plan.segment_results``)."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from sim_cases import peak
+
+from nwp500 import sim, sim_plan
+from nwp500.sim.profile import heater_profile
+from nwp500.sim.schedules import week_bit
+
+P = sim.site_example_params()
+PROFILE = heater_profile(P.tank, P.readiness.line_f)
+# A Tuesday.
+T0 = datetime(2026, 12, 8, 6, tzinfo=UTC)
+UNTIL = T0 + timedelta(hours=12)
+
+
+def at(hours: float) -> datetime:
+    return T0 + timedelta(hours=hours)
+
+
+def laid(*segments: dict[str, Any], **kw: Any) -> sim_plan.PlanEntries:
+    return sim_plan.plan_entries(segments, T0, UNTIL, "UTC", PROFILE, **kw)
+
+
+def walk(
+    plan: sim_plan.PlanEntries, **update: Any
+) -> tuple[sim.SimulationResult, tuple[sim_plan.SegmentResult, ...]]:
+    s = sim.Scenario(
+        start=T0,
+        horizon=UNTIL - T0,
+        tz="UTC",
+        state=sim.HeaterState(upper_f=130.0, lower_f=125.0),
+        settings=sim.Settings(setpoint_f=130.0, hp_lower_on_f=110.0),
+        environment=sim.Environment(ambient_f=65.0),
+        commands=sim.Commands(reservations=plan.entries),
+    ).model_copy(update=update)
+    r = sim.simulate(s, P)
+    return r, sim_plan.segment_results(r, plan)
+
+
+class TestEntries:
+    def test_one_entry_at_its_minute_with_its_whole_state(self) -> None:
+        p = laid(
+            {
+                "start": at(2) + timedelta(minutes=17, seconds=45),
+                "mode": "energy_saver",
+                "setpoint_f": 130.0,
+            },
+        )
+        (e,) = p.entries
+        assert (e.week, e.hour, e.minute) == (week_bit(T0.date()), 8, 17)
+        assert (e.enabled, e.mode, e.setpoint_half_c) == (True, 3, 109)
+        assert (p.rejections, p.entry_of) == ((), (0,))
+
+    def test_the_minute_is_the_zones(self) -> None:
+        p = sim_plan.plan_entries(
+            [{"start": at(2), "mode": "heat_pump", "setpoint_f": 130.0}],
+            T0,
+            UNTIL,
+            "America/Los_Angeles",
+            PROFILE,
+        )
+        # 08:00 UTC is midnight in Los Angeles, the same Tuesday.
+        (e,) = p.entries
+        assert (e.week, e.hour, e.minute) == (week_bit(T0.date()), 0, 0)
+
+    @pytest.mark.parametrize(
+        ("setpoint_f", "half_c"), [(120.2, 98), (130.0, 109), (140.0, 120)]
+    )
+    def test_the_setpoint_is_quantised(
+        self, setpoint_f: float, half_c: int
+    ) -> None:
+        p = laid(
+            {"start": at(1), "mode": "heat_pump", "setpoint_f": setpoint_f}
+        )
+        assert p.entries[0].setpoint_half_c == half_c
+
+    def test_no_mode_keeps_the_one_before(self) -> None:
+        p = laid(
+            {"start": at(3), "setpoint_f": 125.0},
+            {"start": at(1), "mode": "high_demand", "setpoint_f": 130.0},
+        )
+        # In time order: high demand, then the segment without a mode.
+        assert [e.mode for e in p.entries] == [4, 4]
+        assert p.entry_of == (1, 0)
+
+    def test_no_mode_first_is_the_heaters(self) -> None:
+        first = {"start": at(1), "setpoint_f": 125.0}
+        assert laid(first).entries[0].mode == 1
+        assert laid(first, mode="electric").entries[0].mode == 2
+
+    def test_power_off_keeps_the_heaters_setpoint(self) -> None:
+        p = laid(
+            {"start": at(1), "mode": "heat_pump", "setpoint_f": 130.0},
+            {"start": at(2), "mode": "power_off"},
+            {"start": at(3)},
+        )
+        assert [e.mode for e in p.entries] == [1, 5, 5]
+        # It writes no setpoint: the entry carries the last one.
+        assert {e.setpoint_half_c for e in p.entries} == {109}
+
+    def test_the_last_before_the_walk_fires_at_its_start(self) -> None:
+        start = T0 + timedelta(seconds=20)
+        p = sim_plan.plan_entries(
+            [
+                {"start": at(-3), "mode": "electric", "setpoint_f": 120.0},
+                {"start": at(-1), "mode": "heat_pump", "setpoint_f": 130.0},
+                {"start": at(1), "setpoint_f": 125.0},
+            ],
+            start,
+            UNTIL,
+            "UTC",
+            PROFILE,
+        )
+        assert p.superseded == {0}
+        assert p.entry_of == (None, 0, 1)
+        # The walk's first whole minute.
+        first = p.entries[0]
+        assert (first.hour, first.minute, first.mode) == (6, 1, 1)
+        assert p.entries[1].mode == 1
+
+    def test_nothing_else_is_applied(self) -> None:
+        """Like segments stay apart, as many as given."""
+        segments = [
+            {"start": at(h / 4), "mode": "heat_pump", "setpoint_f": 130.0}
+            for h in range(40)
+        ]
+        assert len(laid(*segments).entries) == 40
+
+    def test_rejections(self) -> None:
+        p = laid(
+            {"start": at(1), "mode": "heat_pump", "setpoint_f": 160.0},
+            {"start": at(2), "mode": "vacation", "setpoint_f": 130.0},
+            {"start": at(3), "mode": "turbo", "setpoint_f": 130.0},
+            {"start": at(4), "mode": "electric", "setpoint_f": 100.0},
+            {"start": at(5), "setpoint_f": 130.0},
+        )
+        assert [(r.segment, r.reason) for r in p.rejections] == [
+            (0, "out_of_bounds"),
+            (1, "mode_not_allowed"),
+            (2, "mode_not_allowed"),
+            (3, "out_of_bounds"),
+        ]
+        # A rejected segment's mode is not carried on.
+        assert p.entry_of == (None, None, None, None, 0)
+        assert p.entries[0].mode == 1
+
+    def test_a_setpoint_at_the_profiles_limits_is_in_bounds(self) -> None:
+        p = laid(
+            {
+                "start": at(1),
+                "mode": "heat_pump",
+                "setpoint_f": PROFILE.setpoint_min_f,
+            },
+            {
+                "start": at(2),
+                "mode": "heat_pump",
+                "setpoint_f": PROFILE.setpoint_max_f,
+            },
+        )
+        assert p.rejections == ()
+
+    def test_refused(self) -> None:
+        with pytest.raises(ValueError, match="no setpoint"):
+            laid({"start": at(1), "mode": "heat_pump"})
+        with pytest.raises(ValueError, match="longer than the week"):
+            sim_plan.plan_entries(
+                [], T0, T0 + timedelta(days=8), "UTC", PROFILE
+            )
+        with pytest.raises(ValueError, match="a week or more"):
+            laid(
+                {"start": at(7 * 24), "mode": "heat_pump", "setpoint_f": 130.0}
+            )
+
+
+class TestResults:
+    def test_fired_pending_superseded_rejected(self) -> None:
+        plan = laid(
+            {"start": at(-2), "mode": "electric", "setpoint_f": 120.0},
+            {"start": at(-1), "mode": "heat_pump", "setpoint_f": 125.0},
+            {"start": at(2) + timedelta(seconds=30), "setpoint_f": 135.0},
+            {"start": at(3), "mode": "heat_pump", "setpoint_f": 170.0},
+            {"start": at(13), "setpoint_f": 130.0},
+        )
+        r, results = walk(plan)
+        assert [x.status for x in results] == [
+            "superseded",
+            "fired",
+            "fired",
+            "rejected",
+            "pending",
+        ]
+        assert [x.fired_at for x in results[1:3]] == [T0, at(2)]
+        assert all(x.mode_dropped_at is None for x in results)
+        # Read from the walk's writes, by their ``serves`` id.
+        assert {w.serves for w in r.writes} == {
+            "reservation-0",
+            "reservation-1",
+        }
+
+    def test_skipped_in_vacation(self) -> None:
+        plan = laid({"start": at(1), "mode": "heat_pump", "setpoint_f": 130.0})
+        _, (x,) = walk(plan, settings=sim.Settings(setpoint_f=130.0, mode=5))
+        assert (x.status, x.fired_at) == ("skipped", None)
+
+    def test_a_mode_dropped_at_a_window_opening(self) -> None:
+        """Electric written ahead of a TOU window: its opening drops it,
+        and a heat-pump segment's mode is kept."""
+        plan = laid(
+            {"start": at(1), "mode": "electric", "setpoint_f": 130.0},
+            {"start": at(5), "mode": "heat_pump", "setpoint_f": 130.0},
+        )
+        _, (electric, heat_pump) = walk(plan, schedules=peak(9, 10))
+        assert electric.status == "fired"
+        assert electric.mode_dropped_at == at(3)
+        assert (heat_pump.status, heat_pump.mode_dropped_at) == ("fired", None)
