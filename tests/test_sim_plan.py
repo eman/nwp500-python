@@ -3,6 +3,7 @@ with each (``sim_plan.plan_entries``, ``sim_plan.segment_results``)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from sim_cases import peak
@@ -177,6 +178,9 @@ class TestEntries:
             )
 
 
+LA = "America/Los_Angeles"
+
+
 class TestDaylightSaving:
     """Entries repeat every seven local days, at a local hour and
     minute (Los Angeles: forward 2026-03-08, back 2026-11-01)."""
@@ -208,6 +212,39 @@ class TestDaylightSaving:
                 self.LA,
                 PROFILE,
             )
+
+    @pytest.mark.parametrize(
+        "local",
+        [
+            # In the first pass of 01:00-02:00, and a breath before the
+            # spring gap: neither is a repeated minute.
+            datetime(2026, 11, 1, 1, 10, 20, tzinfo=ZoneInfo(LA)),
+            datetime(2026, 3, 8, 1, 59, 30, tzinfo=ZoneInfo(LA)),
+        ],
+    )
+    def test_a_local_start_carries_a_segment_in(self, local: datetime) -> None:
+        p = sim_plan.plan_entries(
+            [
+                {
+                    "start": local - timedelta(hours=1),
+                    "mode": "heat_pump",
+                    "setpoint_f": 130.0,
+                }
+            ],
+            local,
+            local + timedelta(hours=2),
+            self.LA,
+            PROFILE,
+        )
+        assert p.rejections == ()
+        (e,) = p.entries
+        first = (local.astimezone(UTC) + timedelta(seconds=40)).replace(
+            second=0
+        )
+        assert (e.hour, e.minute) == (
+            first.astimezone(ZoneInfo(self.LA)).hour,
+            first.astimezone(ZoneInfo(self.LA)).minute,
+        )
 
     def test_the_second_pass_of_a_repeated_minute_is_rejected(self) -> None:
         start = datetime(2026, 11, 1, 6, tzinfo=UTC)
@@ -277,6 +314,40 @@ class TestResults:
         assert electric.status == "fired"
         assert electric.mode_dropped_at == at(3)
         assert (heat_pump.status, heat_pump.mode_dropped_at) == ("fired", None)
+
+    def test_a_mode_kept_while_held_is_dropped_when_it_took(self) -> None:
+        """Electric written inside a window is held to its close; a
+        second Electric segment keeps the held write, and the next
+        window's opening drops it there."""
+        two = sim.Schedules(
+            tou_enabled=True,
+            tou_periods=tuple(
+                sim.TouPeriod(
+                    season=0xFFF,
+                    week=0xFE,
+                    start_hour=h0,
+                    start_minute=0,
+                    end_hour=h1,
+                    end_minute=59,
+                    price_max=price,
+                )
+                for h0, h1, price in (
+                    (0, 8, 1),
+                    (9, 9, 5),
+                    (10, 10, 1),
+                    (11, 11, 5),
+                    (12, 23, 1),
+                )
+            ),
+        )
+        plan = laid(
+            {"start": at(3.25), "mode": "electric", "setpoint_f": 130.0},
+            {"start": at(3.5), "mode": "electric", "setpoint_f": 125.0},
+        )
+        r, (first, kept) = walk(plan, schedules=two)
+        (written,) = r.mode_writes
+        assert (written.held, written.took_at) == (True, at(4))
+        assert (first.mode_dropped_at, kept.mode_dropped_at) == (None, at(5))
 
     def test_a_mode_kept_is_dropped_with_the_segment_in_force(self) -> None:
         """A second Electric segment writes no mode (it is in force); the

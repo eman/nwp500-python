@@ -156,6 +156,7 @@ def plan_entries(
     are an hour short of a week across a spring daylight-saving
     change): weekly entries would fire it again, or a week early."""
     zone = ZoneInfo(tz) if isinstance(tz, str) else tz
+    start, until = start.astimezone(UTC), until.astimezone(UTC)
 
     def span(t0: datetime, t1: datetime) -> timedelta:
         """The longer of the elapsed time and the wall clock's in
@@ -240,6 +241,22 @@ def _serves(index: int) -> str:
     return f"reservation-{index}"
 
 
+def _commanding(result: SimulationResult, fired: Write) -> ModeWrite | None:
+    """The mode write still to take that commanded ``fired``'s mode as
+    it fired: the last before it, held to a later instant or withdrawn;
+    None when the mode was in force."""
+    last = None
+    for m in result.mode_writes:
+        if m.at > fired.fires_at:
+            break
+        last = m
+    if last is None or last.mode != fired.mode:
+        return None
+    if last.took_at is not None and last.took_at <= fired.fires_at:
+        return None
+    return last
+
+
 def _dropped(
     result: SimulationResult,
     fired: Write,
@@ -248,9 +265,12 @@ def _dropped(
 ) -> datetime | None:
     """When the heater dropped the mode entry ``fired`` carries, before
     the entry after it (``following``) fired. The mode took when its
-    write did (``written``), or as the entry fired when it was the mode
-    in force already, which records no mode write; one withdrawn before
-    it took was never in force."""
+    write did (``written``). An entry that keeps the mode commanded
+    records no mode write: the mode took as it fired, or, held in a TOU
+    window by the write before it, when that write took. One withdrawn
+    before it took was never in force."""
+    if written is None:
+        written = _commanding(result, fired)
     took = fired.fires_at if written is None else written.took_at
     if took is None:
         return None
