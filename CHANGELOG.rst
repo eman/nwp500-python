@@ -8,6 +8,13 @@ Unreleased
 Added
 -----
 
+- **A walk that starts with the compressor running.**
+  ``sim.running_start``, given the scenario and when the run started,
+  returns ``simulate``'s ``running_hold`` and ``running_starts`` as a
+  ``RunningStart`` (``**start.kwargs()``): the start hold the
+  parameters give after the compressor's time off
+  (``History.compressor_stopped_at``), less what the run has had of
+  it. See "History" in :doc:`/how-to/simulate-heater`.
 - **The heat left above the line at a walk's end.**
   ``sim.stored_kwh(params, state, line_f=None)`` is the heat a state's
   tank holds above the readiness line, kWh, from its layers (as

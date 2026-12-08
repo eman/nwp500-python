@@ -1262,6 +1262,21 @@ turned off:
 
    history = sim.History(compressor_stopped_at=last_compressor_stop)
 
+**A compressor already running.** If ``comp_use`` is on at the start,
+set ``HeaterState(compressor_running=True)`` and give the run's start.
+``sim.running_start`` works out how much of the start hold the run still
+has, from the time the compressor was off before it:
+
+.. code-block:: python
+
+   start = sim.running_start(scenario, params, run_started_at)
+   result = sim.simulate(scenario, params, **start.kwargs())
+
+A run that started at the scenario's start keeps its whole hold and its
+start's stir. An older run keeps what is left of its hold, and none once
+it's past it. Pass ``None`` when you don't know when the run started:
+the walk takes the run as already heating.
+
 **Circulation.** If your installation circulates hot water on a
 schedule, give the runs and what each takes
 (:doc:`/reference/simulator-inputs`):
