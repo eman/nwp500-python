@@ -8,6 +8,13 @@ Unreleased
 Added
 -----
 
+- **Deliverable gallons along a walk's path.**
+  ``sim.deliverable_along(result, params, inlet_f=None)`` gives
+  ``delivery.deliverable`` at each of a walk's points, computed when
+  asked, so a window open for hours can be judged at the time its
+  draws come, with the heat made by then counted, and not only at its
+  onset (``DrawWindowResult.deliverable_gal``). See "Check a shower or a
+  bath" in :doc:`/how-to/simulate-heater`.
 - **A walk that starts with the compressor running.**
   ``sim.running_start``, given the scenario and when the run started,
   returns ``simulate``'s ``running_hold`` and ``running_starts`` as a
