@@ -8,6 +8,17 @@ Unreleased
 Added
 -----
 
+- **A plan of segments as reservation entries.**
+  ``nwp500.sim_plan.plan_entries(segments, start, until, tz, profile)``
+  lays a plan of segments (each from its ``start``, with a mode,
+  ``power_off`` among them, and a setpoint) out as reservation entries for
+  ``Commands.reservations``, with the segments it rejects
+  (``out_of_bounds``, ``mode_not_allowed``, ``not_representable``).
+  ``sim_plan.segment_results(result, plan)`` reads the walk back per
+  segment: ``fired``, ``skipped``, ``pending``, ``superseded`` or
+  ``rejected``, when it fired, and when the heater dropped its mode.
+  See "Plan with the heater profile" in
+  :doc:`/how-to/simulate-heater`.
 - **Deliverable gallons along a walk's path.**
   ``sim.deliverable_along(result, params, inlet_f=None)`` gives
   ``delivery.deliverable`` at each of a walk's points, computed when
