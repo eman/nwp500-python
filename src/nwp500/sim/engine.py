@@ -497,6 +497,10 @@ def _onset(draw: Draw) -> datetime:
     return draw[0]
 
 
+def _point_at(point: Point) -> datetime:
+    return point.at
+
+
 def _overlapping(windows: Sequence[Window]) -> bool:
     """Whether any two of ``windows`` overlap."""
     ordered = sorted(windows)
@@ -1815,7 +1819,7 @@ class _Engine:
             else:
                 at = own.starts_at
         if element_at is not None and (at is None or element_at < at):
-            self._coast_to(element_at)
+            self._coast_to(element_at, stretch)
             if any(d[0] == element_at for d in self.draws):
                 # The crossing is the draw's there: the element answers
                 # the tank it leaves.
@@ -1824,7 +1828,7 @@ class _Engine:
             return
         if at is not None:
             assert own is not None
-            self._coast_to(at)
+            self._coast_to(at, stretch)
             if ctl.heats_as(self.state) == ctl.ELECTRIC and any(
                 d[0] <= at for d in self.draws
             ):
@@ -1950,13 +1954,53 @@ class _Engine:
         self._draw_now()
         self.path.append(self._mark(self.element is not None))
 
-    def _coast_to(self, at: datetime) -> None:
+    def _coast_to(self, at: datetime, ahead: Stretch | None = None) -> None:
         """The tank walked to ``at`` exactly, taking the draws before
-        it."""
+        it. ``ahead``, the coast's walk from now past ``at``
+        (``_coast_stretch``), is kept up to its last step's end before
+        ``at`` with no draw there, and the walk goes on from that: a
+        walk split at a step's end is the walk whole."""
         if at > self.t:
-            upto = self._advance(at, self._take_draws(self.t, at))
-            self._append(upto.points, heating=False)
+            k = None if ahead is None else self._resume_at(ahead, at)
+            if ahead is None or k is None:
+                upto = self._advance(at, self._take_draws(self.t, at))
+                self._append(upto.points, heating=False)
+            else:
+                kept = ahead.points[: k + 1]
+                cut = kept[-1]
+                assert cut.state is not None
+                running = self._running(self.t)
+                self._take_draws(self.t, cut.at)
+                rest = self.physics.advance(
+                    cut.at,
+                    cut.state,
+                    at,
+                    self._take_draws(cut.at, at),
+                    running=running,
+                )
+                self._append([*kept, *rest.points[1:]], heating=False)
         self.t = at
+
+    def _resume_at(self, ahead: Stretch, at: datetime) -> int | None:
+        """Where in ``ahead`` the walk to ``at`` can go on from: its
+        last point after now and before ``at`` that holds the tank and
+        has no draw at its instant (one point there, the tank before and
+        after any draw being two); not a stopped walk's last, cut inside
+        its step. None: walk from now."""
+        points = ahead.points
+        last = len(points) - 1 if ahead.stopped else len(points)
+        k = bisect_left(points, at, hi=last, key=_point_at) - 1
+        while k > 0:
+            p = points[k]
+            if p.at <= self.t:
+                return None
+            if (
+                p.state is not None
+                and not self.draws[self._draws_in(p.at, p.at + _INSTANT)]
+            ):
+                return k
+            k -= 1
+        return None
 
     def _at_event(self, at: datetime) -> None:
         # The heat pump's range first: whatever lands at the instant it

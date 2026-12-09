@@ -73,7 +73,7 @@ condenser, reads the temperature.
 import math
 from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from itertools import pairwise
@@ -1136,8 +1136,22 @@ class Books:
     withdrawn_gal: float = 0.0
 
     def __add__(self, other: Books) -> Books:
+        # Field by field: a walk adds books at every step.
         return Books(
-            *(getattr(self, n) + getattr(other, n) for n in _BOOK_FIELDS)
+            loss_btu=self.loss_btu + other.loss_btu,
+            compressor_btu=self.compressor_btu + other.compressor_btu,
+            compressor_wh=self.compressor_wh + other.compressor_wh,
+            compressor_h=self.compressor_h + other.compressor_h,
+            compressor_water_f_h=self.compressor_water_f_h
+            + other.compressor_water_f_h,
+            compressor_heat_h=self.compressor_heat_h + other.compressor_heat_h,
+            compressor_mean_f_h=self.compressor_mean_f_h
+            + other.compressor_mean_f_h,
+            element_btu=self.element_btu + other.element_btu,
+            element_wh=self.element_wh + other.element_wh,
+            flowing_btu=self.flowing_btu + other.flowing_btu,
+            drawn_btu=self.drawn_btu + other.drawn_btu,
+            withdrawn_gal=self.withdrawn_gal + other.withdrawn_gal,
         )
 
     @property
@@ -1150,11 +1164,6 @@ class Books:
             - self.flowing_btu
             - self.drawn_btu
         )
-
-
-#: ``Books``' fields in order, read once: a walk adds books at every
-#: step.
-_BOOK_FIELDS = tuple(f.name for f in fields(Books))
 
 
 @dataclass(frozen=True)

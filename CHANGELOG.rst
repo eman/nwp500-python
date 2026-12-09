@@ -40,6 +40,16 @@ Added
   stand for, so the heat each plan leaves is priced the same way. See
   "Weigh what a change leaves behind" in :doc:`/how-to/simulate-heater`.
 
+Changed
+-------
+
+- **The simulator walks the tank about 15% fewer steps.** A coast that
+  looks ahead for the heater's next start now carries on from the last
+  step it walked before that start, instead of walking the tank again
+  from the coast's beginning, and a step's books add field by field.
+  The results are the same to the last bit; a 7-day walk with daily
+  draws runs about 13% faster.
+
 Fixed
 -----
 

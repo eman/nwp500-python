@@ -987,6 +987,14 @@ class TestTheWalk:
                 getattr(w.books, f.name), abs=1e-6
             )
 
+    def test_books_add_every_field(self) -> None:
+        names = [f.name for f in dataclasses.fields(S.Books)]
+        a = S.Books(**{n: float(k + 1) for k, n in enumerate(names)})
+        b = S.Books(**{n: 100.0 * (k + 1) for k, n in enumerate(names)})
+        total = a + b
+        for k, n in enumerate(names):
+            assert getattr(total, n) == 101.0 * (k + 1)
+
     def test_uncredited_heat_is_charged_and_not_given(self) -> None:
         start = S.estimate(L, 125.0, 100.0)
         heating = _heating(T0)
