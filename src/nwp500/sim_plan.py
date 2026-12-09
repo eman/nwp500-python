@@ -295,9 +295,11 @@ def _drop(
     took as it fired, or, held in a TOU window by the write before it,
     when that write took. One withdrawn before it took was never in
     force. An entry fires before a window opening in its minute, so a
-    stretch dropped as the entry fires is its own; and a mode that took
-    with no stretch of it in force then was dropped as it took, as a
-    window open at the walk's start drops an element mode."""
+    stretch dropped as the entry fires is its own. A mode that took
+    with no stretch of it in force then was dropped as it took when the
+    walk lists the drop (``Simulation.drops``), as a window open at the
+    walk's start drops an element mode; otherwise a later entry in the
+    minute replaced it."""
     if written is None:
         written = _commanding(result, fired)
     took = fired.fires_at if written is None else written.took_at
@@ -309,6 +311,8 @@ def _drop(
         if i.mode == fired.mode and i.start <= took <= i.end
     ]
     if not ran:
+        if (took, fired.mode) not in result.simulation.drops:
+            return None
         return (fired.mode, took), took
     i = result.modes[ran[-1]]
     return (ran[-1], i.end) if i.ended_by == "dropped" else None

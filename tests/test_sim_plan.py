@@ -393,6 +393,25 @@ class TestResults:
         )
         assert tuple(x.mode_dropped_at for x in results) == dropped
 
+    def test_a_mode_replaced_in_its_minute_is_not_dropped(self) -> None:
+        """Two segments in one minute, no window: the later replaces the
+        Electric the first wrote, which the heater did not drop."""
+        plan = laid(
+            {
+                "start": at(2) + timedelta(seconds=10),
+                "mode": "electric",
+                "setpoint_f": 130.0,
+            },
+            {
+                "start": at(2) + timedelta(seconds=40),
+                "mode": "heat_pump",
+                "setpoint_f": 130.0,
+            },
+        )
+        r, results = walk(plan)
+        assert r.simulation.drops == []
+        assert [x.mode_dropped_at for x in results] == [None, None]
+
     def test_a_mode_kept_while_held_is_dropped_when_it_took(self) -> None:
         """Electric written inside a window is held to its close; a
         second Electric segment keeps the held write, and the next
