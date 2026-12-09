@@ -340,6 +340,24 @@ class TestResults:
         assert electric.mode_dropped_at == at(3)
         assert (heat_pump.status, heat_pump.mode_dropped_at) == ("fired", None)
 
+    @pytest.mark.parametrize(
+        ("second", "dropped"),
+        [("electric", (None, at(3))), ("heat_pump", (at(3), None))],
+    )
+    def test_a_segment_at_a_window_opening(
+        self, second: str, dropped: tuple[datetime | None, datetime | None]
+    ) -> None:
+        """An entry fires before a window opening in its minute: a second
+        Electric segment at the opening is the one in force when the
+        opening drops Electric; a Heat Pump one leaves the drop with the
+        Electric segment."""
+        plan = laid(
+            {"start": at(2), "mode": "electric", "setpoint_f": 130.0},
+            {"start": at(3), "mode": second, "setpoint_f": 125.0},
+        )
+        _, results = walk(plan, schedules=peak(9, 10))
+        assert tuple(x.mode_dropped_at for x in results) == dropped
+
     def test_a_mode_kept_while_held_is_dropped_when_it_took(self) -> None:
         """Electric written inside a window is held to its close; a
         second Electric segment keeps the held write, and the next

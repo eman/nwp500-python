@@ -16,7 +16,7 @@ than a week.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict
 
 from nwp500.heater import HeaterProfile
-from nwp500.sim.engine import ModeWrite, Write
+from nwp500.sim.engine import ModeInterval, ModeWrite, Write
 from nwp500.sim.inputs import ENTRY_POWER_OFF, Instant, ReservationEntry
 from nwp500.sim.result import SimulationResult
 from nwp500.sim.schedules import reservation_firings, week_bit
@@ -279,34 +279,28 @@ def _fires_as_meant(
     return fired == ([at] if at < until else [])
 
 
-def _dropped(
-    result: SimulationResult,
-    fired: Write,
-    written: ModeWrite | None,
-    following: Write | None,
-) -> datetime | None:
-    """When the heater dropped the mode entry ``fired`` carries, before
-    the entry after it (``following``) fired. The mode took when its
-    write did (``written``). An entry that keeps the mode commanded
-    records no mode write: the mode took as it fired, or, held in a TOU
-    window by the write before it, when that write took. One withdrawn
-    before it took was never in force."""
+def _stretch(
+    result: SimulationResult, fired: Write, written: ModeWrite | None
+) -> ModeInterval | None:
+    """The stretch of the mode entry ``fired`` carries that it ran in,
+    when that stretch ended ``dropped``. The mode took when its write did
+    (``written``). An entry that keeps the mode commanded records no
+    mode write: the mode took as it fired, or, held in a TOU window by
+    the write before it, when that write took. One withdrawn before it
+    took was never in force. An entry fires before a window opening in
+    its minute, so a stretch dropped as the entry fires is its own."""
     if written is None:
         written = _commanding(result, fired)
     took = fired.fires_at if written is None else written.took_at
     if took is None:
         return None
-    ends = None
-    if following is not None and following.outcome == "fired":
-        ends = following.fires_at
     return next(
         (
-            i.end
+            i
             for i in result.modes
             if i.mode == fired.mode
-            and i.start <= took < i.end
+            and i.start <= took <= i.end
             and i.ended_by == "dropped"
-            and (ends is None or i.end <= ends)
         ),
         None,
     )
@@ -320,14 +314,15 @@ def segment_results(
     ``Commands.reservations``): its entry's firing as the walk recorded
     it (``SimulationResult.writes``, by ``serves``), ``pending`` for one
     that falls at or after the walk's end, and when the heater dropped
-    the mode it carries before the next entry fired
-    (``SimulationResult.modes``: the stretch of that mode in force when
-    it took ended ``dropped``), whether it wrote the mode or found it in
-    force."""
+    the mode it carries (``SimulationResult.modes``: the stretch of that
+    mode it ran in ended ``dropped``), whether it wrote the mode or
+    found it in force. A stretch the mode of several segments ran in is
+    the drop of the last of them to fire."""
     rejected = {r.segment for r in plan.rejections}
     writes = {w.serves: w for w in result.writes if w.purpose == "entry"}
     mode_writes = {m.serves: m for m in result.mode_writes}
     out: list[SegmentResult] = []
+    fired: dict[int, tuple[int, Write, ModeInterval | None]] = {}
     for k, index in enumerate(plan.entry_of):
         if k in rejected:
             out.append(SegmentResult("rejected"))
@@ -339,12 +334,22 @@ def segment_results(
         if w is None or w.outcome != "fired":
             out.append(SegmentResult("pending" if w is None else w.outcome))
             continue
-        nxt = writes.get(_serves(index + 1))
-        out.append(
-            SegmentResult(
-                "fired",
-                w.fires_at,
-                _dropped(result, w, mode_writes.get(_serves(index)), nxt),
-            )
+        fired[k] = (
+            index,
+            w,
+            _stretch(result, w, mode_writes.get(_serves(index))),
         )
+        out.append(SegmentResult("fired", w.fires_at))
+    # Each dropped stretch is the last segment's to fire in it, by the
+    # walk's order: its instant, then its place in the list.
+    owner: dict[int, tuple[tuple[datetime, int], int, ModeInterval]] = {}
+    for k, (index, w, stretch) in fired.items():
+        if stretch is None:
+            continue
+        order = (w.fires_at, index)
+        held = owner.get(id(stretch))
+        if held is None or order > held[0]:
+            owner[id(stretch)] = (order, k, stretch)
+    for _, k, stretch in owner.values():
+        out[k] = replace(out[k], mode_dropped_at=stretch.end)
     return tuple(out)
