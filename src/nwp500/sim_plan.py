@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict
 
 from nwp500.heater import HeaterProfile
-from nwp500.sim.engine import ModeInterval, ModeWrite, Write
+from nwp500.sim.engine import ModeWrite, Write
 from nwp500.sim.inputs import ENTRY_POWER_OFF, Instant, ReservationEntry
 from nwp500.sim.result import SimulationResult
 from nwp500.sim.schedules import reservation_firings, week_bit
@@ -279,31 +279,39 @@ def _fires_as_meant(
     return fired == ([at] if at < until else [])
 
 
-def _stretch(
+#: A drop of the heater's: the stretch it ended (its place in
+#: ``SimulationResult.modes``), or, one the walk records no stretch for,
+#: the mode dropped as it took and the instant.
+_DropKey = int | tuple[str, datetime]
+
+
+def _drop(
     result: SimulationResult, fired: Write, written: ModeWrite | None
-) -> ModeInterval | None:
-    """The stretch of the mode entry ``fired`` carries that it ran in,
-    when that stretch ended ``dropped``. The mode took when its write did
-    (``written``). An entry that keeps the mode commanded records no
-    mode write: the mode took as it fired, or, held in a TOU window by
-    the write before it, when that write took. One withdrawn before it
-    took was never in force. An entry fires before a window opening in
-    its minute, so a stretch dropped as the entry fires is its own."""
+) -> tuple[_DropKey, datetime] | None:
+    """The heater's drop of the mode entry ``fired`` carries, and when:
+    the stretch of that mode it ran in, when that stretch ended
+    ``dropped``. The mode took when its write did (``written``). An
+    entry that keeps the mode commanded records no mode write: the mode
+    took as it fired, or, held in a TOU window by the write before it,
+    when that write took. One withdrawn before it took was never in
+    force. An entry fires before a window opening in its minute, so a
+    stretch dropped as the entry fires is its own; and a mode that took
+    with no stretch of it in force then was dropped as it took, as a
+    window open at the walk's start drops an element mode."""
     if written is None:
         written = _commanding(result, fired)
     took = fired.fires_at if written is None else written.took_at
-    if took is None:
+    if took is None or fired.mode is None or fired.mode == POWER_OFF:
         return None
-    return next(
-        (
-            i
-            for i in result.modes
-            if i.mode == fired.mode
-            and i.start <= took <= i.end
-            and i.ended_by == "dropped"
-        ),
-        None,
-    )
+    ran = [
+        n
+        for n, i in enumerate(result.modes)
+        if i.mode == fired.mode and i.start <= took <= i.end
+    ]
+    if not ran:
+        return (fired.mode, took), took
+    i = result.modes[ran[-1]]
+    return (ran[-1], i.end) if i.ended_by == "dropped" else None
 
 
 def segment_results(
@@ -322,7 +330,7 @@ def segment_results(
     writes = {w.serves: w for w in result.writes if w.purpose == "entry"}
     mode_writes = {m.serves: m for m in result.mode_writes}
     out: list[SegmentResult] = []
-    fired: dict[int, tuple[int, Write, ModeInterval | None]] = {}
+    fired: dict[int, tuple[int, Write, tuple[_DropKey, datetime] | None]] = {}
     for k, index in enumerate(plan.entry_of):
         if k in rejected:
             out.append(SegmentResult("rejected"))
@@ -334,22 +342,20 @@ def segment_results(
         if w is None or w.outcome != "fired":
             out.append(SegmentResult("pending" if w is None else w.outcome))
             continue
-        fired[k] = (
-            index,
-            w,
-            _stretch(result, w, mode_writes.get(_serves(index))),
-        )
+        drop = _drop(result, w, mode_writes.get(_serves(index)))
+        fired[k] = (index, w, drop)
         out.append(SegmentResult("fired", w.fires_at))
-    # Each dropped stretch is the last segment's to fire in it, by the
-    # walk's order: its instant, then its place in the list.
-    owner: dict[int, tuple[tuple[datetime, int], int, ModeInterval]] = {}
-    for k, (index, w, stretch) in fired.items():
-        if stretch is None:
+    # Each drop is the last segment's to fire before it, by the walk's
+    # order: its instant, then its place in the list.
+    owner: dict[_DropKey, tuple[tuple[datetime, int], int, datetime]] = {}
+    for k, (index, w, drop) in fired.items():
+        if drop is None:
             continue
+        key, at = drop
         order = (w.fires_at, index)
-        held = owner.get(id(stretch))
+        held = owner.get(key)
         if held is None or order > held[0]:
-            owner[id(stretch)] = (order, k, stretch)
-    for _, k, stretch in owner.values():
-        out[k] = replace(out[k], mode_dropped_at=stretch.end)
+            owner[key] = (order, k, at)
+    for _, k, at in owner.values():
+        out[k] = replace(out[k], mode_dropped_at=at)
     return tuple(out)

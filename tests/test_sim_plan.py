@@ -358,6 +358,41 @@ class TestResults:
         _, results = walk(plan, schedules=peak(9, 10))
         assert tuple(x.mode_dropped_at for x in results) == dropped
 
+    @pytest.mark.parametrize(
+        ("segments", "dropped"),
+        [
+            # The heater in Electric, kept by a segment carried in.
+            ([(-1, "electric")], (at(0),)),
+            # Kept twice at the start: the last to fire has it.
+            ([(-1, "electric"), (0, "electric")], (None, at(0))),
+            # Heat Pump written in the window, then Electric over it.
+            ([(0, "heat_pump"), (0, "electric")], (None, at(0))),
+        ],
+    )
+    def test_a_window_open_at_the_start_drops_electric_as_it_takes(
+        self,
+        segments: list[tuple[float, str]],
+        dropped: tuple[datetime | None, ...],
+    ) -> None:
+        """The walk starts as a window opens, the heater in Electric: the
+        walk runs the heat pump from the start and records no Electric
+        stretch; a segment's Electric that took then was dropped as it
+        took."""
+        plan = laid(
+            *(
+                {"start": at(h), "mode": m, "setpoint_f": 130.0}
+                for h, m in segments
+            )
+        )
+        _, results = walk(
+            plan,
+            schedules=peak(6, 7),
+            settings=sim.Settings(
+                setpoint_f=130.0, hp_lower_on_f=110.0, mode=2
+            ),
+        )
+        assert tuple(x.mode_dropped_at for x in results) == dropped
+
     def test_a_mode_kept_while_held_is_dropped_when_it_took(self) -> None:
         """Electric written inside a window is held to its close; a
         second Electric segment keeps the held write, and the next
