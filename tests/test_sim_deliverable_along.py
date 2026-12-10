@@ -5,7 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nwp500 import sim
+from nwp500.sim import api
 from nwp500.sim.delivery import deliverable
+from nwp500.sim.physics import stratified as st
 
 P = sim.site_example_params()
 T0 = datetime(2026, 12, 8, 6, tzinfo=UTC)
@@ -81,3 +83,40 @@ def test_a_given_inlet_is_the_one_met() -> None:
     along = dict(sim.deliverable_along(measured, P, inlet_f=50.0))
     assert along[OPENS] == w.deliverable_gal
     assert along[OPENS] != dict(sim.deliverable_along(measured, P))[OPENS]
+
+
+def test_at_keeps_the_points_at_those_instants(
+    walked: sim.SimulationResult,
+) -> None:
+    whole = sim.deliverable_along(walked, P)
+    off_path = T0 - timedelta(hours=1)
+    some = sim.deliverable_along(walked, P, at=[OPENS, CLOSES, off_path])
+    assert some == tuple(
+        (at, gal) for at, gal in whole if at in (OPENS, CLOSES)
+    )
+    assert {at for at, _ in some} == {OPENS, CLOSES}
+    assert sim.deliverable_along(walked, P, at=[]) == ()
+
+
+def test_the_path_is_read_on_one_layout(
+    walked: sim.SimulationResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[st.Layout] = []
+    build = st.layout
+
+    def counted(params: sim.HeaterParams) -> st.Layout:
+        made.append(build(params))
+        return made[-1]
+
+    monkeypatch.setattr(st, "layout", counted)
+    monkeypatch.setattr(api, "stratified_layout", counted)
+    assert len(sim.deliverable_along(walked, P)) == len(walked.points)
+    assert len(made) == 1
+
+
+def test_a_given_layout_reads_as_the_parameters_own() -> None:
+    lay = st.layout(P)
+    layers = tuple(100.0 + 3.0 * i for i in range(lay.layers))
+    assert deliverable(P, 130.0, 100.0, layers, layout=lay) == deliverable(
+        P, 130.0, 100.0, layers
+    )
