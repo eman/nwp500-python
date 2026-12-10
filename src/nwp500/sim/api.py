@@ -601,10 +601,10 @@ def deliverable_along(
     point's day (``DrawParams.mains_on``), as a scenario with no inlet
     of its own (``Environment.inlet_f``) gives its windows: pass the
     scenario's inlet when it has one. ``at`` keeps the points at those
-    instants alone (an instant off the path gives none), for a caller
-    reading a few of a long path's. Computed when asked, not by the
-    walk."""
-    wanted = None if at is None else set(at)
+    instants alone, in any time zone (an instant off the path gives
+    none), for a caller reading a few of a long path's. Computed when
+    asked, not by the walk."""
+    wanted = None if at is None else {_instant(t) for t in at}
     lay = stratified_layout(params)
     return tuple(
         (
@@ -621,7 +621,7 @@ def deliverable_along(
             ).gal,
         )
         for p in result.points
-        if wanted is None or p.at in wanted
+        if wanted is None or _instant(p.at) in wanted
     )
 
 

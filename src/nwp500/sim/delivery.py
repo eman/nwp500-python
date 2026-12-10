@@ -352,6 +352,8 @@ def draw_windows(
     drawn there), its ``deliverable_gal`` and the delivery judged over
     the window all read the path's layers. ``inlet_on`` gives the mains
     at a window's onset, in place of ``inlet_f``."""
+    if not windows:
+        return []
     p = params.readiness
     lay = st.layout(params)
     times = [pt.at for pt in sim.points]

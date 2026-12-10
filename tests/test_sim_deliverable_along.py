@@ -1,6 +1,7 @@
 """Deliverable gallons along a walk's path (``sim.deliverable_along``)."""
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -96,6 +97,39 @@ def test_at_keeps_the_points_at_those_instants(
     )
     assert {at for at, _ in some} == {OPENS, CLOSES}
     assert sim.deliverable_along(walked, P, at=[]) == ()
+
+
+def test_at_reads_an_instant_in_any_time_zone() -> None:
+    """Either fold of a repeated hour names its own instant: a zone's
+    datetime there never equals another zone's."""
+    eastern = ZoneInfo("America/New_York")
+    start = datetime(2026, 11, 1, 4, tzinfo=UTC)
+    r = sim.simulate(
+        sim.Scenario(
+            start=start,
+            horizon=timedelta(hours=4),
+            tz="America/New_York",
+            state=sim.HeaterState(upper_f=130.0, lower_f=120.0),
+            settings=sim.Settings(
+                setpoint_f=140.0, hp_lower_on_f=105.0, hp_lower_off_f=135.0
+            ),
+            environment=sim.Environment(ambient_f=65.0),
+            loads=sim.Loads(
+                draws=(
+                    sim.Draw(at=start + timedelta(hours=1), gallons=5.0),
+                    sim.Draw(at=start + timedelta(hours=2), gallons=5.0),
+                )
+            ),
+        ),
+        P,
+    )
+    whole = sim.deliverable_along(r, P)
+    for fold, hours in ((0, 1), (1, 2)):
+        local = datetime(2026, 11, 1, 1, tzinfo=eastern, fold=fold)
+        utc = start + timedelta(hours=hours)
+        got = sim.deliverable_along(r, P, at=[local])
+        assert got == tuple((t, gal) for t, gal in whole if t == utc)
+        assert len(got) == 2
 
 
 def test_the_path_is_read_on_one_layout(
