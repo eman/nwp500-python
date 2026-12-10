@@ -1311,3 +1311,58 @@ class TestFlowsOver:
         assert all(f in found for f in wet)
         running = [f for f in flowing if f.start <= a < f.end]
         assert [f for f in w.flows_over(a, a) if f.start <= a] == running
+
+
+class TestAStepsStates:
+    """The states a walk's operators make hold the heats of their own
+    temperatures, and a walk refuses a tank that stops being one."""
+
+    def test_a_states_heats_are_its_temperatures(self) -> None:
+        walked = _day(S.estimate(L, 125.0, 80.0))
+        assert len(walked.path) > 100
+        for _, state in walked.path:
+            assert state.heats_f == tuple(heat_f(t) for t in state.layers_f)
+        for _, before, after in walked.drops:
+            for state in (before, after):
+                assert state.heats_f == tuple(heat_f(t) for t in state.layers_f)
+
+    def test_a_state_made_is_the_state_given(self) -> None:
+        walked = _day(S.estimate(L, 125.0, 80.0))
+        for _, state in walked.path:
+            assert state == S.TankState(state.layers_f)
+
+    def test_air_that_is_not_a_number_ends_the_walk(self) -> None:
+        with pytest.raises(ValueError, match="layers must be finite"):
+            S.walk(
+                L,
+                S.TankState.uniform(12, 120.0),
+                T0,
+                T0 + timedelta(hours=1),
+                air_f=lambda _: math.nan,
+            )
+
+    def test_a_steps_books_are_its_parts(self) -> None:
+        """Each step's books account for the heat its tank gained."""
+        walked = _day(S.estimate(L, 125.0, 80.0))
+        for ((_, a), (_, b)), books in zip(
+            pairwise(walked.path), walked.steps, strict=True
+        ):
+            assert _energy(b) - _energy(a) == pytest.approx(
+                books.net_btu, abs=1e-6
+            )
+
+
+@given(
+    upper=st.floats(60.0, 160.0),
+    delivery=st.floats(60.0, 160.0),
+    cold=st.floats(35.0, 90.0),
+    undiluted=st.floats(0.0, 1.0),
+)
+def test_a_share_with_the_cold_sides_heat_given_is_the_same(
+    upper: float, delivery: float, cold: float, undiluted: float
+) -> None:
+    from nwp500.sim.physics.draw import hot_fraction
+
+    assert hot_fraction(
+        upper, delivery, cold, undiluted, cold_heat_f=heat_f(cold)
+    ) == hot_fraction(upper, delivery, cold, undiluted)

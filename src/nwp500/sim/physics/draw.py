@@ -94,6 +94,8 @@ def hot_fraction(
     t_delivery_f: float,
     t_cold_f: float,
     undiluted_share: float = 0.0,
+    *,
+    cold_heat_f: float | None = None,
 ) -> float:
     """Share of a delivered gallon that came out of the tank.
 
@@ -104,6 +106,8 @@ def hot_fraction(
     ``T_upper <= T_cold`` case is guarded rather than dividing.
     ``undiluted_share`` of the valve's cold side comes from the tank as
     well (``DrawParams.undiluted_share``): none by default.
+    ``cold_heat_f`` is ``heat_f(t_cold_f)``, from a caller taking many
+    shares against one cold side.
     """
     if t_upper_f <= t_cold_f:
         return 0.0
@@ -113,7 +117,7 @@ def hot_fraction(
     hot, delivered, cold = (
         heat_f(t_upper_f),
         heat_f(t_delivery_f),
-        heat_f(t_cold_f),
+        heat_f(t_cold_f) if cold_heat_f is None else cold_heat_f,
     )
     share = min(1.0, max(0.0, (delivered - cold) / (hot - cold)))
     if share <= 0.0:

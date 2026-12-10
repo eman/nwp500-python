@@ -654,6 +654,36 @@ as ``vacation_not_modelled``. :doc:`/reference/simulator-inputs` gives
 each command's rule.
 
 
+Walk the hours many plans share once
+====================================
+
+Plans weighed against each other often start from the same tank and
+differ only from some instant on. Walk the hours before it once, and
+start each plan from that walk's end:
+
+.. code-block:: python
+
+   differs_at = ...  # the first instant any two plans differ
+   head = sim.simulate(
+       scenario.model_copy(update={"horizon": differs_at - scenario.start}),
+       params,
+   )
+   for commands in plans:
+       rest = scenario.model_copy(update={
+           "start": differs_at,
+           "horizon": scenario.until - differs_at,
+           "state": head.end_state,
+           "history": head.end_history,
+           "commands": commands,
+       })
+       r = sim.simulate(rest, params)
+
+A walk from another's end (``end_state``, ``end_history``) goes on as
+the one walk would have past that instant, so ``r``'s points are the
+whole walk's from ``differs_at``. ``r`` holds the electricity, the
+heating and the windows of its own span; ``head`` holds the shared
+hours'. Pass ``simulate`` the same keyword inputs for both.
+
 Weigh what a change leaves behind
 =================================
 

@@ -5,6 +5,19 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- **A walk is faster.** A step of the layered tank makes its books
+  once, keeps the heats its operators have already worked out, checks
+  its layers once after the jacket's loss and once at its end, and
+  ``delivery.deliverable`` takes the mains' heat once per reading
+  (``physics.draw.hot_fraction`` takes it as ``cold_heat_f=``). The
+  values are unchanged; ``sim.simulate`` over a 48 h walk took 150 ms
+  and takes 120 ms. Walking the hours many plans share once is in
+  "Walk the hours many plans share once" in
+  :doc:`/how-to/simulate-heater`.
+
 Version 9.14.6 (2026-12-10)
 ===========================
 
