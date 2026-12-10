@@ -111,6 +111,18 @@ class TestTheLayout:
         assert doc["tank"]["condenser_span"] == [0.0, 0.45]
         assert params_from_document(doc) == P
 
+    @pytest.mark.parametrize("layers", [1, 49, 3000])
+    def test_a_document_holds_2_to_48_layers(self, layers: int) -> None:
+        doc = params_to_document(P)
+        doc["tank"]["layers"] = layers
+        with pytest.raises(ValueError, match=r"tank\.layers must be 2 to 48"):
+            params_from_document(doc)
+
+    def test_48_layers_are_taken(self) -> None:
+        doc = params_to_document(P)
+        doc["tank"]["layers"] = 48
+        assert params_from_document(doc).tank.layers == 48
+
     @pytest.mark.parametrize("layers", [12.5, "12", True])
     def test_a_document_holds_whole_layers(self, layers: object) -> None:
         doc = params_to_document(P)

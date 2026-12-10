@@ -171,6 +171,12 @@ def note_of(part: object, name: str) -> str | None:
 _GAP_PRIOR_H = 60.0
 
 
+#: The most layers a tank takes. A walk's time grows much faster than
+#: the count (0.07 s at 12, 4.9 s at 600, 510 s at 3000), so a document
+#: with a large count would hold its caller for minutes.
+MAX_LAYERS = 48
+
+
 @dataclass(frozen=True, kw_only=True)
 class TankParams:
     """The tank: its size, and how the stratified tank lays it out
@@ -320,6 +326,10 @@ class TankParams:
     )
 
     def __post_init__(self) -> None:
+        if not 2 <= self.layers <= MAX_LAYERS:
+            raise ValueError(
+                f"tank.layers must be 2 to {MAX_LAYERS}: {self.layers}"
+            )
         # A document carries the span as a list.
         low, high = self.condenser_span
         object.__setattr__(self, "condenser_span", (float(low), float(high)))
