@@ -1156,6 +1156,8 @@ with. Heights are shares of the volume from the bottom.
        the upper element, not steadily. 24 layers,
        refitted, scored no better on the held-out record
        (:doc:`/explanation/simulator-methodology`, the layer count).
+       A document may give 2 to 48 (``params.MAX_LAYERS``); any other
+       count is a ``ValueError``.
    * - ``tank.upper_probe_height``, ``tank.lower_probe_height``
      - 0.85, 0.2
      - Where the record's draws first move each probe.

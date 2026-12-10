@@ -5,6 +5,16 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- **A tank takes 2 to 48 layers.** ``TankParams`` refuses ``layers``
+  above ``params.MAX_LAYERS`` (48) as it does below 2, with a
+  ``ValueError``, so ``params_from_document`` and
+  ``codec.scenario_from_document`` refuse such a document before a walk
+  starts. A walk's time grows much faster than the count (510 s at
+  3000 layers). See :doc:`/reference/simulator-inputs` (``tank.layers``).
+
 Version 9.14.4 (2026-12-09)
 ===========================
 
