@@ -5,6 +5,28 @@ Changelog
 Unreleased
 ==========
 
+Version 9.14.6 (2026-12-10)
+===========================
+
+Added
+-----
+
+- **A few instants of a path.** ``sim.deliverable_along(result, params,
+  at=[...])`` computes the deliverable gallons at the named instants
+  alone, given in any time zone. Without ``at`` it gives every point, as
+  before. See "Later in the window" in :doc:`/how-to/simulate-heater`.
+
+Changed
+-------
+
+- **Reading a path is faster.** ``sim.deliverable_along`` and a walk's
+  draw windows build the tank's layout once, not at every point, and
+  ``delivery.depletion`` finds a span's points by bisection
+  (``times=`` takes the path's instants from a caller judging many
+  spans). ``delivery.deliverable`` takes the layout as ``layout=``. The
+  values are unchanged; ``deliverable_along`` over a 48 h walk took
+  341 ms and takes 92 ms.
+
 Version 9.14.5 (2026-12-10)
 ===========================
 
