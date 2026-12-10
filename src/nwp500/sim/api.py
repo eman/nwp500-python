@@ -14,7 +14,7 @@ import dataclasses
 import itertools
 import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import MappingProxyType
@@ -87,6 +87,7 @@ from nwp500.sim.physics.heat_pump import (
     heat_air_outside,
     start_hold_min,
 )
+from nwp500.sim.physics.stratified import layout as stratified_layout
 from nwp500.sim.ready import (
     MODES,
     ModeRun,
@@ -588,6 +589,7 @@ def deliverable_along(
     params: HeaterParams,
     *,
     inlet_f: float | None = None,
+    at: Iterable[datetime] | None = None,
 ) -> tuple[tuple[datetime, float], ...]:
     """The deliverable gallons at each of ``result``'s points
     (``delivery.deliverable`` on the point's layers, its probes'
@@ -598,8 +600,12 @@ def deliverable_along(
     after it. The mains is ``inlet_f``, else the parameters' on each
     point's day (``DrawParams.mains_on``), as a scenario with no inlet
     of its own (``Environment.inlet_f``) gives its windows: pass the
-    scenario's inlet when it has one. Computed when asked, not by the
-    walk."""
+    scenario's inlet when it has one. ``at`` keeps the points at those
+    instants alone, in any time zone (an instant off the path gives
+    none), for a caller reading a few of a long path's. Computed when
+    asked, not by the walk."""
+    wanted = None if at is None else {_instant(t) for t in at}
+    lay = stratified_layout(params)
     return tuple(
         (
             p.at,
@@ -611,9 +617,11 @@ def deliverable_along(
                 inlet_f=params.draw.mains_on(p.at.date())
                 if inlet_f is None
                 else inlet_f,
+                layout=lay,
             ).gal,
         )
         for p in result.points
+        if wanted is None or _instant(p.at) in wanted
     )
 
 

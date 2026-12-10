@@ -36,9 +36,9 @@ leaves at its end, priced the same way for every walk.
 
 import itertools
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -48,7 +48,6 @@ from nwp500.sim.params import DrawParams, HeaterParams, ReadinessParams
 from nwp500.sim.physics import stratified as st
 from nwp500.sim.physics.draw import delivery_temp_f
 from nwp500.sim.physics.water import heat_f
-from nwp500.sim.tank_physics import Point, point_at
 from nwp500.sim.units import BTU_PER_WH, WATER_BTU_PER_GAL_F
 
 
@@ -72,8 +71,9 @@ def _tank(
     upper_f: float,
     lower_f: float,
     layers_f: Sequence[float] | None,
+    lay: st.Layout | None = None,
 ) -> tuple[st.Layout, st.TankState]:
-    lay = st.layout(params)
+    lay = st.layout(params) if lay is None else lay
     if layers_f is None:
         return lay, st.mix(st.estimate(lay, upper_f, lower_f))
     if len(layers_f) != lay.layers:
@@ -90,12 +90,15 @@ def deliverable(
     layers_f: Sequence[float] | None = None,
     *,
     inlet_f: float | None = None,
+    layout: st.Layout | None = None,
 ) -> Deliverable:
     """Deliverable gallons now, at the delivered line, a tenth of a
     gallon: from the tank's ``layers_f`` (the bottom first), else from
     the profile the probes ``upper_f`` and ``lower_f`` stand for; the
-    mains at ``inlet_f``, else ``DrawParams.inlet_temp_f``."""
-    lay, tank = _tank(params, upper_f, lower_f, layers_f)
+    mains at ``inlet_f``, else ``DrawParams.inlet_temp_f``. ``layout``
+    is ``params``' tank (``stratified.layout``), for a caller reading
+    many states on the same parameters."""
+    lay, tank = _tank(params, upper_f, lower_f, layers_f, layout)
     inflow = params.draw.inlet_temp_f if inlet_f is None else inlet_f
     gal = st.deliverable_gal(
         lay,
@@ -186,16 +189,25 @@ def delivery_f(
     return min(top, valve)
 
 
-def _state_before(
-    points: Sequence[PathPoint], at: datetime
-) -> tuple[float, float] | None:
-    """The simulated tank at ``at``, before anything taken at that
-    instant: a draw's step sits on it as a second element. None off
-    the path."""
-    if len(points) < 2 or not points[0].at <= at <= points[-1].at:
+def _between(
+    times: Sequence[datetime], at: datetime
+) -> tuple[int, float] | None:
+    """Where ``at`` lies on a path whose elements are at ``times``,
+    before anything taken at that instant (a draw's step sits on it as
+    a second element): ``(i, f)``, the value there being element
+    ``i``'s plus ``f`` of its rise to the next. None off the path."""
+    if len(times) < 2 or not times[0] <= at <= times[-1]:
         return None
-    q = point_at([Point(p.at, p.upper_f, p.lower_f) for p in points], at)
-    return q.upper_f, q.lower_f
+    if at == times[0]:
+        return 0, 0.0
+    j = bisect_left(times, at)
+    span = (times[j] - times[j - 1]).total_seconds()
+    return j - 1, (at - times[j - 1]).total_seconds() / span
+
+
+def _value(values: Sequence[float], where: tuple[int, float]) -> float:
+    i, f = where
+    return values[i] + (values[i + 1] - values[i]) * f
 
 
 @dataclass(frozen=True)
@@ -217,33 +229,36 @@ def depletion(
     b: datetime,
     delivery: Sequence[float],
     p: ReadinessParams | None = None,
+    *,
+    times: Sequence[datetime] | None = None,
 ) -> Depletion:
     """The delivery temperature over ``[a, b]``: depleted when it falls
     below the line (``ReadinessParams.line_f``). ``delivery`` is its
     value at each element of ``points`` (``delivery_along``). Linear
     between the path's elements; a draw's step is two elements at one
-    instant."""
+    instant. ``times`` are the elements' instants, for a caller judging
+    many spans of one path."""
     p = p or ReadinessParams()
     threshold_f = p.line_f
-    values = list(delivery)
-    series = [
-        replace(pt, upper_f=v, lower_f=v)
-        for pt, v in zip(points, values, strict=True)
-    ]
-    first = _state_before(series, a)
-    path = [(a, first[0] if first is not None else values[0])]
+    if times is None:
+        times = [pt.at for pt in points]
+    if len(delivery) != len(times):
+        raise ValueError(
+            f"{len(delivery)} deliveries given for {len(times)} points"
+        )
+    first = _between(times, a)
+    path = [(a, delivery[0] if first is None else _value(delivery, first))]
     # The elements at ``a`` too: a draw at the onset is a step there,
     # and its cold side is the window's.
-    path += [
-        (pt.at, v)
-        for pt, v in zip(points, values, strict=True)
-        if a <= pt.at < b
-    ]
-    last = _state_before(series, b)
+    lo, hi = bisect_left(times, a), bisect_left(times, b)
+    path += zip(times[lo:hi], delivery[lo:hi], strict=True)
+    last = _between(times, b)
     if b > a and last is not None:
         # The state after anything taken at ``b``: the last element there.
-        at_b = [v for pt, v in zip(points, values, strict=True) if pt.at == b]
-        path.append((b, at_b[-1] if at_b else last[0]))
+        k = bisect_right(times, b) - 1
+        path.append(
+            (b, delivery[k] if times[k] == b else _value(delivery, last))
+        )
     low = min(u for _, u in path)
     longest = timedelta(0)
     below_since: datetime | None = a if path[0][1] < threshold_f else None
@@ -311,12 +326,12 @@ class DrawWindowResult:
     draws_until: datetime | None = None
 
 
-def _onset(points: Sequence[PathPoint], at: datetime) -> int | None:
+def _onset(times: Sequence[datetime], at: datetime) -> int | None:
     """The index of the path's element in force at ``at``, before
     anything taken there: the first at that instant, else the last
     before it."""
-    k = bisect_left([p.at for p in points], at)
-    if k < len(points) and points[k].at == at:
+    k = bisect_left(times, at)
+    if k < len(times) and times[k] == at:
         return k
     return k - 1 if k > 0 else None
 
@@ -337,20 +352,26 @@ def draw_windows(
     drawn there), its ``deliverable_gal`` and the delivery judged over
     the window all read the path's layers. ``inlet_on`` gives the mains
     at a window's onset, in place of ``inlet_f``."""
+    if not windows:
+        return []
     p = params.readiness
+    lay = st.layout(params)
+    times = [pt.at for pt in sim.points]
+    uppers = [pt.upper_f for pt in sim.points]
+    lowers = [pt.lower_f for pt in sim.points]
     out: list[DrawWindowResult] = []
     for k, (start, end, expected) in enumerate(windows):
         count, draws_until = forecast[k] if k < len(forecast) else (None, None)
         # A window already open at the start is read at the start.
-        opened = max(start, sim.points[0].at)
-        state = _state_before(sim.points, opened)
-        i = _onset(sim.points, opened)
-        if state is None or i is None:
+        opened = max(start, times[0])
+        where = _between(times, opened)
+        i = _onset(times, opened)
+        if where is None or i is None:
             continue
         there = sim.points[i]
-        upper, lower = state
+        upper, lower = _value(uppers, where), _value(lowers, where)
         judged = depletion(
-            sim.points, opened, min(end, sim.points[-1].at), delivery, p
+            sim.points, opened, min(end, times[-1]), delivery, p, times=times
         )
         gal = deliverable(
             params,
@@ -358,6 +379,7 @@ def draw_windows(
             lower,
             there.layers_f,
             inlet_f=inlet_f if inlet_on is None else inlet_on(opened),
+            layout=lay,
         ).gal
         recovery = next(
             (h for h in sim.heating if h.start.at < end and h.end > start),

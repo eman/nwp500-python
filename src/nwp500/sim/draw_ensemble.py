@@ -384,6 +384,7 @@ def _judged(
 ) -> MemberWalk:
     points = walk.points
     delivery = list(walk.delivery) or delivery_along(points, params)
+    times = [pt.at for pt in points]
     lows: list[float] = []
     cold = False
     cut = 0
@@ -394,7 +395,7 @@ def _judged(
         a, b = max(a, walk.start), min(b, walk.until)
         # A draw of no length is a step at its instant: judged through it.
         b = max(b, a + timedelta(microseconds=1))
-        d = depletion(points, a, b, delivery, params.readiness)
+        d = depletion(points, a, b, delivery, params.readiness, times=times)
         lows.append(d.min_f)
         cold = cold or d.depleted
     return MemberWalk(

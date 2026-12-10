@@ -1173,6 +1173,13 @@ The mains is the parameters' on each point's day; if the scenario
 gives its own inlet (``Environment.inlet_f``), pass it as ``inlet_f``
 so the gallons agree with the window's.
 
+A long path has many points. To read a few instants of it, name them
+with ``at`` and only those points are computed:
+
+.. code-block:: python
+
+   along = dict(sim.deliverable_along(r, params, at=[w.start, draw_time]))
+
 
 Improve accuracy
 ================

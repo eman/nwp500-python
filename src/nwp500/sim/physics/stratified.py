@@ -370,7 +370,9 @@ def _point_shape(lay: Layout) -> tuple[float, ...]:
 
 
 def layout(params: HeaterParams) -> Layout:
-    """The stratified tank ``params`` describe."""
+    """The stratified tank ``params`` describe. Its probe weights take
+    longer to make than a step of the walk: a caller reading many
+    states makes it once."""
     t, loss = params.tank, params.loss
     return Layout(
         volume_gal=t.volume_gal,
