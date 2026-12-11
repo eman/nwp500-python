@@ -62,11 +62,24 @@ def test_a_longer_step_walks_fewer_points_to_nearly_the_same(
     assert len(r.simulation.heating) == len(by_minute.simulation.heating)
 
 
-def test_a_draw_still_falls_on_its_instant() -> None:
-    r = sim.simulate(_scenario(), P, active_step=timedelta(minutes=5))
+def test_a_draw_between_steps_still_falls_on_its_instant() -> None:
+    """17 s past the hour is on no step's grid."""
+    at = T0 + timedelta(hours=3, seconds=17)
+    s = _scenario()
+    s = s.model_copy(
+        update={
+            "loads": sim.Loads(
+                draws=(*s.loads.draws, sim.Draw(at=at, gallons=12.0))
+            )
+        }
+    )
+    r = sim.simulate(s, P, active_step=timedelta(minutes=5))
     instants = {p.at for p in r.points}
-    for d in _scenario().loads.draws:
+    for d in s.loads.draws:
         assert d.at in instants
+    # Two points at the draw's instant: the tank before it and after.
+    held, drawn = (p for p in r.points if p.at == at)
+    assert drawn.lower_f < held.lower_f - 1.0
 
 
 @pytest.mark.parametrize(
