@@ -15,6 +15,15 @@ Added
   from one another. It is None with no compressor running, and for a
   run whose start is not known. ``sim_adapters.replay`` fills it from
   the compressor's last on-edge. A state without it walks as before.
+- **Stored heat, signed.** ``sim.stored_kwh(..., net=True)`` counts a
+  layer under the line as short of it, so a tank left colder than the
+  line reads below zero. Without ``net`` the figure is as before.
+- **What a recovery's electricity leaves in the tank.**
+  ``sim.recovery_cop(state, settings, environment, params, at=...)``
+  gives the tank's gain over the first heating from a state, over the
+  electricity it took: the heat pump's recovery, or the elements'
+  where the air is outside its range. See "Weigh what a change leaves
+  behind" in :doc:`/how-to/simulate-heater`.
 - **One scenario walked as many short steps.** ``sim.Walker(scenario,
   params)`` makes the physics and the draws once, and
   ``walker.step(step, until)`` walks on from another step's end in

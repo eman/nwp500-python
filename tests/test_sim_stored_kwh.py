@@ -89,3 +89,38 @@ def test_a_walks_end_is_priced() -> None:
     end = sim.simulate(s, P).end_state
     assert end is not None and end.layers_f is not None
     assert sim.stored_kwh(P, end) > sim.stored_kwh(P, start) + 1.0
+
+
+def test_net_is_the_plain_figure_with_no_layer_under_the_line() -> None:
+    layers = tuple(106.0 + 3.0 * i for i in range(LAYERS))
+    state = _state(*layers)
+    assert sim.stored_kwh(P, state, net=True) == sim.stored_kwh(P, state)
+
+
+def test_net_is_below_zero_for_a_tank_under_the_line() -> None:
+    """A tank all at 90 °F is short of the line by every gallon's heat
+    from 90 to 105 °F, where the plain figure reads none."""
+    state = _state(*(90.0,) * LAYERS)
+    assert sim.stored_kwh(P, state) == 0.0
+    assert sim.stored_kwh(P, state, net=True) == pytest.approx(
+        -P.tank.volume_gal * _kwh_per_gal(90.0, 105.0), rel=1e-6
+    )
+
+
+def test_net_adds_up_layer_by_layer() -> None:
+    """Half the tank at 135 °F over half at 75 °F: what the warm half
+    holds less what the cold half is short."""
+    half = LAYERS // 2
+    state = _state(*(75.0,) * half, *(135.0,) * (LAYERS - half))
+    warm = (LAYERS - half) * LAYER_GAL * _kwh_per_gal(105.0, 135.0)
+    short = half * LAYER_GAL * _kwh_per_gal(75.0, 105.0)
+    assert sim.stored_kwh(P, state) == pytest.approx(warm, rel=1e-6)
+    assert sim.stored_kwh(P, state, net=True) == pytest.approx(
+        warm - short, rel=1e-6
+    )
+
+
+def test_net_takes_a_line_of_its_own() -> None:
+    state = _state(*(120.0,) * LAYERS)
+    assert sim.stored_kwh(P, state, line_f=120.0, net=True) == 0.0
+    assert sim.stored_kwh(P, state, line_f=140.0, net=True) < 0.0

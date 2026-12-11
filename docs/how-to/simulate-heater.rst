@@ -895,6 +895,35 @@ The line is the readiness line (``ReadinessParams.line_f``) unless you
 pass ``line_f``, a tank temperature. It prices the heat alone: a tank
 left hot also loses more before it's used, which only a tail sees.
 
+A walk that leaves the tank under the line reads 0 however far under.
+``net=True`` counts each layer under the line as short of it, so the
+figure goes below zero and two cold tanks can be told apart:
+
+.. code-block:: python
+
+   left = sim.stored_kwh(params, r.end_state, net=True)
+
+To turn a difference in stored heat into electricity, divide it by what
+a kWh of electricity leaves in the tank over the recovery that would
+replace it:
+
+.. code-block:: python
+
+   at_trigger = sim.HeaterState(upper_f=125.0, lower_f=104.5)
+   cop = sim.recovery_cop(
+       at_trigger, settings, environment, params, at=scenario.until
+   )
+   if cop is not None:
+       cost_kwh = (left_a - left_b) / cop
+
+``recovery_cop`` walks the state it is given, with no draws, and reads
+the first heating: the tank's heat at its end less its heat at its
+start, over the electricity it took, the compressor's start hold
+included. Give it a state at the heater's trigger for the recovery the
+heater starts of itself. Where the air is outside the heat pump's range
+the elements heat, and the figure is just under 1. It is None when no
+heating begins.
+
 
 Weigh candidates over many households
 =====================================
