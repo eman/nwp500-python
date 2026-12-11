@@ -87,8 +87,13 @@ class HeaterState(_Value):
     #: (``TankParams.layers``). None: the simulator makes them of the
     #: two probes, and says ``tank_profile_estimated``.
     layers_f: tuple[float, ...] | None = None
-    #: Whether the compressor is running a recovery.
+    #: Whether the compressor is running a recovery, and since when
+    #: (None: unknown). ``SimulationResult.end_state`` gives the start
+    #: of the run going at the walk's end, carried from this for a run
+    #: that was going at the walk's start; the walk itself takes a
+    #: running compressor's start from ``running_start``.
     compressor_running: bool = False
+    compressor_running_since: Instant | None = None
     #: Whether a heating element is on, and since when (None: unknown).
     element_running: bool = False
     element_running_since: Instant | None = None

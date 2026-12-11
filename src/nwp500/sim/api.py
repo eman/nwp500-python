@@ -415,6 +415,7 @@ def _stopped_at_start(s: Scenario) -> Scenario:
         "state": st.model_copy(
             update={
                 "compressor_running": False,
+                "compressor_running_since": None,
                 "element_running": False,
                 "element_running_since": None,
             }
@@ -884,7 +885,7 @@ def simulate(
             params,
             until=s.until,
         ),
-        **_end(s, sim),
+        **_end(s, sim, running_starts=running_starts),
     )
 
 
@@ -894,7 +895,29 @@ _DEVICE_MODE: Mapping[HeaterMode, int] = MappingProxyType(
 )
 
 
-def _end(s: Scenario, sim: Simulation) -> dict[str, Any]:
+def _running_since(
+    s: Scenario, cycle: Any, *, running_starts: bool
+) -> datetime | None:
+    """When the run going at the walk's end (``cycle``) started. One
+    that was going at the walk's start started when the scenario's
+    state says (``HeaterState.compressor_running_since``, None for
+    unknown), or at the walk's start for a run started there
+    (``running_starts``): the engine's own record of it begins no
+    earlier than the first walk that met it."""
+    if cycle is None:
+        return None
+    began = cycle.start.at
+    if not s.state.compressor_running or began > s.start:
+        return began
+    if running_starts and s.state.resume is None:
+        return s.start
+    since = s.state.compressor_running_since
+    return None if since is None else _instant(since)
+
+
+def _end(
+    s: Scenario, sim: Simulation, *, running_starts: bool = False
+) -> dict[str, Any]:
     """The heater where ``sim`` ended, as the state, the history and the
     settings of a scenario from there (``SimulationResult.end_state``)."""
     r = sim.resume
@@ -930,6 +953,9 @@ def _end(s: Scenario, sim: Simulation) -> dict[str, Any]:
             lower_f=last.lower_f,
             layers_f=last.layers_f,
             compressor_running=r.cycle is not None,
+            compressor_running_since=_running_since(
+                s, r.cycle, running_starts=running_starts
+            ),
             element_running=el is not None,
             element_running_since=None if el is None else el.on_at,
             resume=json.dumps(r.to_document(), sort_keys=True),
