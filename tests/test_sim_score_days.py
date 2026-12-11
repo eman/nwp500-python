@@ -558,6 +558,33 @@ class TestConcordance:
         assert np.isnan(ss._concordance_stat([], []).value)
         assert np.isnan(ss._concordance_stat([1.0, 2.0], [5.0, 5.0]).value)
 
+    @pytest.mark.parametrize("days", [1, 2, 9, 40])
+    @pytest.mark.parametrize("decimals", [0, 3])
+    def test_its_interval_is_each_draws_own_concordance(
+        self, days: int, decimals: int
+    ) -> None:
+        """The bootstrap counts a draw's pairs from how often each day
+        was drawn: the same as ``_concordance`` on the days drawn, ties
+        (``decimals`` 0) and all."""
+        rng = np.random.default_rng(days)
+        p = np.round(rng.normal(size=days), decimals)
+        m = np.round(rng.normal(size=days), decimals)
+        draws = np.random.default_rng(ss.SEED)
+        boot = [
+            ss._concordance(p[pick], m[pick])
+            for pick in (
+                draws.integers(0, days, days) for _ in range(ss.N_BOOT)
+            )
+        ]
+        finite = [b for b in boot if np.isfinite(b)]
+        got = ss._concordance_stat(p.tolist(), m.tolist())
+        assert got.n == days
+        if not finite:
+            assert np.isnan(got.lo) and np.isnan(got.hi)
+            return
+        assert got.lo == float(np.quantile(finite, 0.05))
+        assert got.hi == float(np.quantile(finite, 0.95))
+
     def test_its_interval_draws_the_pairs_afresh(self) -> None:
         # One day out of order among ten: 9 of 45 pairs.
         metered = [float(k) for k in range(10)]
@@ -566,3 +593,17 @@ class TestConcordance:
         assert got.value == pytest.approx(36 / 45)
         assert got.n == 10
         assert got.lo < got.value < got.hi
+
+
+@pytest.mark.parametrize("tz", ["UTC", "America/Los_Angeles", None])
+def test_a_frames_instants_are_its_index(tz: str | None) -> None:
+    """Across a clock set back (2026-11-01), each with its own fold."""
+    from nwp500.sim.history_frame import instants
+
+    index = pd.date_range("2026-10-31", periods=3000, freq="1min", tz=tz)
+    got = instants(pd.DataFrame({"x": 1.0}, index=index))
+    want = [pd.Timestamp(t).to_pydatetime() for t in index]
+    assert got == want
+    assert [t.fold for t in got] == [t.fold for t in want]
+    assert all(type(t) is datetime for t in got)
+    assert (tz == "America/Los_Angeles") == any(t.fold for t in got)

@@ -1311,3 +1311,159 @@ class TestFlowsOver:
         assert all(f in found for f in wet)
         running = [f for f in flowing if f.start <= a < f.end]
         assert [f for f in w.flows_over(a, a) if f.start <= a] == running
+
+
+class TestAStepsStates:
+    """The states a walk's operators make hold the heats of their own
+    temperatures, and a walk refuses a tank that stops being one."""
+
+    def test_a_states_heats_are_its_temperatures(self) -> None:
+        walked = _day(S.estimate(L, 125.0, 80.0))
+        assert len(walked.path) > 100
+        for _, state in walked.path:
+            assert state.heats_f == tuple(heat_f(t) for t in state.layers_f)
+        for _, before, after in walked.drops:
+            for state in (before, after):
+                assert state.heats_f == tuple(heat_f(t) for t in state.layers_f)
+
+    def test_a_state_made_is_the_state_given(self) -> None:
+        walked = _day(S.estimate(L, 125.0, 80.0))
+        for _, state in walked.path:
+            assert state == S.TankState(state.layers_f)
+
+    def test_air_that_is_not_a_number_ends_the_walk(self) -> None:
+        with pytest.raises(ValueError, match="layers must be finite"):
+            S.walk(
+                L,
+                S.TankState.uniform(12, 120.0),
+                T0,
+                T0 + timedelta(hours=1),
+                air_f=lambda _: math.nan,
+            )
+
+    def test_a_draw_that_is_not_a_number_ends_the_walk(self) -> None:
+        """Even where the walk stops on the tank the draw leaves."""
+        with pytest.raises(ValueError, match="layers must be finite"):
+            S.walk(
+                L,
+                S.TankState.uniform(12, 120.0),
+                T0,
+                T0 + timedelta(hours=1),
+                air_f=_air,
+                draws=[S.Delivered(at=T0, gal=5.0, inflow_f=math.nan)],
+                stop=lambda s: s.layers_f[0] != 120.0,
+            )
+
+    def test_a_direct_draw_that_is_not_a_number_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="layers must be finite"):
+            S.draw(L, S.TankState.uniform(12, 120.0), 5.0, math.nan)
+
+    def test_the_probes_are_read_on_the_layout_asked(self) -> None:
+        """A reading kept on a state is one layout's: another layout
+        reads the state itself."""
+        state = S.estimate(L, 125.0, 80.0)
+        fresh = S.TankState(state.layers_f)
+        first = S.observe(L, state)
+        assert S.observe(SPREAD, state) == S.observe(SPREAD, fresh)
+        assert S.observe(SPREAD, state) != first
+        assert S.observe(L, state) == first == S.observe(L, fresh)
+
+    def test_a_draw_is_taken_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Even where the walk stops inside the draw's step and cuts
+        it to find the instant."""
+        taken: list[float] = []
+        draw = S.draw
+
+        def counted(*args: object, **kw: object) -> S.Drawn:
+            taken.append(args[2])  # type: ignore[arg-type]
+            return draw(*args, **kw)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(S, "draw", counted)
+        state = S.TankState.uniform(12, 120.0)
+        at = T0 + timedelta(minutes=30)
+        draws = [S.Delivered(at=at, gal=5.0, inflow_f=58.0)]
+        end = T0 + timedelta(hours=3)
+        whole = S.walk(L, state, T0, end, air_f=_air, draws=draws)
+        # A top the tank cools through inside the draw's own step.
+        after = whole.drops[0][2].layers_f[-1]
+        k = next(i for i, (t, _) in enumerate(whole.path) if t > at)
+        line = (after + whole.path[k][1].layers_f[-1]) / 2.0
+        taken.clear()
+        walked = S.walk(
+            L,
+            state,
+            T0,
+            end,
+            air_f=_air,
+            draws=draws,
+            stop=lambda s: s.layers_f[-1] < line,
+        )
+        assert walked.stopped and at < walked.end < whole.path[k][0]
+        assert taken == [5.0]
+
+    def test_a_steps_books_are_its_parts(self) -> None:
+        """Each step's books account for the heat its tank gained."""
+        walked = _day(S.estimate(L, 125.0, 80.0))
+        for ((_, a), (_, b)), books in zip(
+            pairwise(walked.path), walked.steps, strict=True
+        ):
+            assert _energy(b) - _energy(a) == pytest.approx(
+                books.net_btu, abs=1e-6
+            )
+
+
+@given(
+    upper=st.floats(60.0, 160.0),
+    delivery=st.floats(60.0, 160.0),
+    cold=st.floats(35.0, 90.0),
+    undiluted=st.floats(0.0, 1.0),
+)
+def test_a_share_with_the_cold_sides_heat_given_is_the_same(
+    upper: float, delivery: float, cold: float, undiluted: float
+) -> None:
+    from nwp500.sim.physics.draw import hot_fraction
+
+    assert hot_fraction(
+        upper, delivery, cold, undiluted, cold_heat_f=heat_f(cold)
+    ) == hot_fraction(upper, delivery, cold, undiluted)
+
+
+def test_the_air_between_samples_is_read_as_numpy_interpolates() -> None:
+    """``AmbientSampler.at`` on its lists, against the arrays' own
+    arithmetic."""
+    import numpy as np
+    import pandas as pd
+
+    from nwp500.sim.decay import AmbientSampler
+
+    index = pd.DatetimeIndex([T0 + timedelta(minutes=7 * k) for k in range(40)])
+    values = np.array([60.0 + 9.0 * math.sin(k / 5.0) for k in range(40)])
+    sampler = AmbientSampler(pd.DataFrame({"ambient_f": values}, index=index))
+    stamps = np.array([(t - index[0]).total_seconds() for t in index])
+    for seconds in (-30.0, 0.0, 1.0, 419.0, 420.0, 5000.5, 16380.0, 99999.0):
+        at = T0 + timedelta(seconds=seconds)
+        pos = int(np.searchsorted(stamps, seconds))
+        if pos <= 0:
+            want = float(values[0])
+        elif pos >= len(stamps):
+            want = float(values[-1])
+        else:
+            lo = pos - 1
+            weight = (seconds - stamps[lo]) / (stamps[pos] - stamps[lo])
+            want = float(values[lo] + weight * (values[pos] - values[lo]))
+        assert sampler.at(at) == want
+
+
+def test_a_series_with_no_air_is_refused_as_the_sampler_refuses_it() -> None:
+    import pandas as pd
+
+    from nwp500.sim.tank_physics import TankPhysics
+
+    frame = pd.DataFrame(
+        {"other": [1.0, 2.0]},
+        index=pd.date_range("2026-01-01", periods=2, freq="10min", tz="UTC"),
+    )
+    with pytest.raises(ValueError, match="no 'ambient_f' column"):
+        TankPhysics(P, frame, None, draws_on=True)

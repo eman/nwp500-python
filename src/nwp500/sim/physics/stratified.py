@@ -76,7 +76,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
-from itertools import pairwise
+from operator import le, mul
 from typing import Literal
 
 from nwp500.sim.circulation import steady_share
@@ -153,6 +153,26 @@ class TankState:
         return cls(
             tuple(temp_f(h) for h in heats) if temps is None else tuple(temps)
         )
+
+
+def _made(
+    temps: tuple[float, ...], heats: tuple[float, ...] | None = None
+) -> TankState:
+    """The state an operator makes of a checked one, its layers
+    ``temps``: not checked again here (a walk checks each step's end).
+    ``heats`` are ``heat_f`` of those very temperatures where the
+    operator has them, so the state is still its temperatures alone."""
+    state = object.__new__(TankState)
+    state.__dict__["layers_f"] = temps
+    if heats is not None:
+        state.__dict__["heats_f"] = heats
+    return state
+
+
+def _checked(state: TankState) -> TankState:
+    if not all(map(math.isfinite, state.layers_f)):
+        raise ValueError(f"layers must be finite: {state.layers_f}")
+    return state
 
 
 def _share(name: str, value: float) -> None:
@@ -355,7 +375,7 @@ def _weights(
 
 
 def _dot(weights: Sequence[float], layers: Sequence[float]) -> float:
-    return math.fsum(w * t for w, t in zip(weights, layers, strict=True))
+    return math.fsum(map(mul, weights, layers, strict=True))
 
 
 def _point_shape(lay: Layout) -> tuple[float, ...]:
@@ -421,7 +441,7 @@ def mix(state: TankState) -> TankState:
     result rises from the bottom and holds the same heat. A stable
     state is returned as it is."""
     layers = state.layers_f
-    if all(a <= b for a, b in pairwise(layers)):
+    if all(map(le, layers, layers[1:], strict=False)):
         return state
     heats = state.heats_f
     pools: list[tuple[float, int]] = []
@@ -432,24 +452,34 @@ def mix(state: TankState) -> TankState:
             total, count = total + below, count + n
         pools.append((total, count))
     out: list[float] = []
+    made: list[float] = []
     for total, count in pools:
         # A layer left alone keeps its temperature exactly.
         if count == 1:
+            made.append(heats[len(out)])
             out.append(layers[len(out)])
         else:
-            out.extend([temp_f(total / count)] * count)
-    return TankState(tuple(out))
+            pooled = temp_f(total / count)
+            made.extend([heat_f(pooled)] * count)
+            out.extend([pooled] * count)
+    return _made(tuple(out), tuple(made))
 
 
 def _reheated(state: TankState, heats: Sequence[float]) -> TankState:
     """``state`` with its layers' heats moved to ``heats``, then mixed. A
     layer whose heat is as it was (none put in, or too little to move
     it) keeps its temperature exactly."""
-    temps = tuple(
-        t if h == h0 else temp_f(h)
-        for h, h0, t in zip(heats, state.heats_f, state.layers_f, strict=True)
-    )
-    return mix(TankState(temps))
+    temps: list[float] = []
+    made: list[float] = []
+    for h, h0, t in zip(heats, state.heats_f, state.layers_f, strict=True):
+        if h == h0:
+            temps.append(t)
+            made.append(h0)
+        else:
+            moved = temp_f(h)
+            temps.append(moved)
+            made.append(heat_f(moved))
+    return mix(_made(tuple(temps), tuple(made)))
 
 
 def lose(
@@ -477,7 +507,7 @@ def lose(
         out.append(air_f + (t - air_f) * math.exp(-ua * hours / mass))
     heats = tuple(heat_f(t) for t in out)
     lost = lay.layer_btu_f * (sum(state.heats_f) - sum(heats))
-    return TankState.of_heats(heats, out), lost
+    return _made(tuple(out), heats), lost
 
 
 def conduct(lay: Layout, state: TankState, hours: float) -> TankState:
@@ -510,7 +540,7 @@ def conduct(lay: Layout, state: TankState, hours: float) -> TankState:
             for i in range(n)
         ]
         t = [temp_f(x) for x in h]
-    return TankState.of_heats(h, t)
+    return _made(tuple(t))
 
 
 def add_heat(lay: Layout, state: TankState, btu: Sequence[float]) -> TankState:
@@ -841,7 +871,7 @@ def flow(
         / h
         for i in range(n)
     )
-    new = mix(TankState.of_heats(after))
+    new = mix(_made(tuple(temp_f(x) for x in after)))
     return Flowed(new, lay.layer_btu_f * (sum(heats) - sum(new.heats_f)))
 
 
@@ -853,15 +883,22 @@ def _tank_share(
     inflow_f: float,
     valve: tuple[float, float],
     undiluted_share: float = 0.0,
+    inflow_heat_f: float | None = None,
 ) -> float:
     """The share of a delivered gallon the tank gives with ``temp_f``
     leaving its top (``physics.draw.hot_fraction``, ``undiluted_share``
     of the cold side's as well): all of it when it is no warmer than
-    the cold side, which the valve then has nothing to temper."""
+    the cold side, which the valve then has nothing to temper.
+    ``inflow_heat_f`` is ``heat_f(inflow_f)``, from a caller with many
+    shares to take against one inflow."""
     if temp_f <= inflow_f:
         return 1.0
     return hot_fraction(
-        temp_f, delivery_temp_f(temp_f, *valve), inflow_f, undiluted_share
+        temp_f,
+        delivery_temp_f(temp_f, *valve),
+        inflow_f,
+        undiluted_share,
+        cold_heat_f=inflow_heat_f,
     )
 
 
@@ -900,7 +937,9 @@ def draw(
     remaining, withdrawn, last = delivered_gal, 0.0, layers[-1]
     for gal, heat in col.leaving():
         last = temp_f(heat)
-        share = _tank_share(last, inflow_f, valve, undiluted_share)
+        share = _tank_share(
+            last, inflow_f, valve, undiluted_share, col.inflow_f
+        )
         if share <= 0.0:
             # The valve takes nothing from the tank: the cold side
             # delivers the rest.
@@ -911,7 +950,8 @@ def draw(
         withdrawn += gal
         remaining -= gal / share
     flowed = flow(lay, state, withdrawn, inflow_f, rises=False)
-    return Drawn(flowed.state, withdrawn, flowed.heat_btu, last)
+    # Checked here: a draw is taken outside a step too.
+    return Drawn(_checked(flowed.state), withdrawn, flowed.heat_btu, last)
 
 
 def deliverable_gal(
@@ -943,11 +983,28 @@ def deliverable_gal(
         return 0.0
     col = _Column(lay, state.heats_f, heat_f(inflow_f))
     line = heat_f(need)
+    cold = col.inflow_f
+
+    def share_of(temp: float) -> float:
+        # ``_tank_share`` on this reading's valve and mains, written
+        # out: it is taken for every piece of the column.
+        if temp <= inflow_f:
+            return 1.0
+        delivered = intercept + slope * temp
+        if temp <= delivered:
+            return 1.0
+        share = min(
+            1.0, max(0.0, (heat_f(delivered) - cold) / (heat_f(temp) - cold))
+        )
+        if share <= 0.0:
+            return 0.0
+        return share + undiluted_share * (1.0 - share)
+
     total = 0.0
     for gal, heat in col.plug():
         if heat < line:
             return total
-        share = _tank_share(temp_f(heat), inflow_f, valve, undiluted_share)
+        share = share_of(temp_f(heat))
         if share <= 0.0:
             # The valve takes none of it: the tap never runs under.
             return math.inf
@@ -968,8 +1025,7 @@ def deliverable_gal(
     pieces = 64
     dx = span / pieces
     for k in range(pieces):
-        temp = temp_f(col.mix_f((k + 0.5) * dx))
-        share = _tank_share(temp, inflow_f, valve, undiluted_share)
+        share = share_of(temp_f(col.mix_f((k + 0.5) * dx)))
         if share <= 0.0:
             return math.inf
         total += dx / share
@@ -982,11 +1038,17 @@ def deliverable_gal(
 def observe(lay: Layout, state: TankState) -> tuple[float, float]:
     """What the upper and the lower probes read, °F: the layers through
     each probe's weights, the lower's offset on it."""
+    # Kept on the state: a step, its stop and its point each read it.
+    kept = state.__dict__.get("_seen")
+    if kept is not None and kept[0] is lay:
+        return kept[1]
     layers = _layers(lay, state)
-    return (
+    seen = (
         _dot(lay.upper_weights, layers),
         _dot(lay.lower_weights, layers) + lay.lower_probe_offset_f,
     )
+    state.__dict__["_seen"] = (lay, seen)
+    return seen
 
 
 def _shape(lay: Layout) -> tuple[float, ...]:
@@ -1296,7 +1358,7 @@ class _Walk:
 
     def drawn(self, t: datetime, state: TankState) -> tuple[TankState, Books]:
         """The draws at ``t`` taken, in order of size."""
-        books = Books()
+        heat = gal = 0.0
         for d in self.at.get(t, ()):
             out = draw(
                 self.lay,
@@ -1307,10 +1369,9 @@ class _Walk:
                 self.undiluted_share,
             )
             state = out.state
-            books += Books(
-                drawn_btu=out.heat_btu, withdrawn_gal=out.withdrawn_gal
-            )
-        return state, books
+            heat += out.heat_btu
+            gal += out.withdrawn_gal
+        return state, Books(drawn_btu=heat, withdrawn_gal=gal)
 
     def step(
         self, a: datetime, b: datetime, state: TankState
@@ -1325,7 +1386,9 @@ class _Walk:
         hours = (b - a).total_seconds() / 3600.0
         air = self.air_f(a)
         heat = [0.0] * lay.layers
-        books = Books()
+        # The step's books, summed here and made once at its end.
+        c_btu = c_wh = c_h = c_water = c_heat_h = c_mean = 0.0
+        e_btu = e_wh = flowing = 0.0
         c = self.heating.compressor
         credit = 1.0 if self.heating.credited else 0.0
         if c is not None:
@@ -1355,16 +1418,13 @@ class _Walk:
                 x + y for x, y in zip(heat, condenser_heat(lay, q), strict=True)
             ]
             heat_h = credit * _overlap_h(a, b, c.heats_at, c.off_at)
-            books += Books(
-                compressor_btu=q,
-                compressor_wh=wh,
-                compressor_h=on_h,
-                compressor_water_f_h=water * on_h,
-                compressor_heat_h=heat_h,
-                compressor_mean_f_h=(
-                    sum(observe(lay, state)) / 2.0 * heat_h if heat_h else 0.0
-                ),
-            )
+            c_btu += q
+            c_wh += wh
+            c_h += on_h
+            c_water += water * on_h
+            c_heat_h += heat_h
+            if heat_h:
+                c_mean += sum(observe(lay, state)) / 2.0 * heat_h
         plumes: list[tuple[Zone, float]] = []
         for e in self.heating.elements:
             off = None if e.off_at is None else e.off_at + e.lag
@@ -1380,7 +1440,8 @@ class _Walk:
                         heat, element_heat(lay, e.zone, q), strict=True
                     )
                 ]
-            books += Books(element_btu=q, element_wh=wh)
+            e_btu += q
+            e_wh += wh
         if any(heat):
             state = add_heat(lay, state, heat)
         for zone, q in plumes:
@@ -1398,11 +1459,22 @@ class _Walk:
                 )
                 out = flow(lay, state, gal, inflow)
                 state = out.state
-                books += Books(flowing_btu=out.heat_btu)
+                flowing += out.heat_btu
         state, lost = lose(lay, state, air, hours)
-        books += Books(loss_btu=lost)
-        state = mix(conduct(lay, state, hours))
-        return state, books
+        _checked(state)
+        state = _checked(mix(conduct(lay, state, hours)))
+        return state, Books(
+            loss_btu=0.0 + lost,
+            compressor_btu=c_btu,
+            compressor_wh=c_wh,
+            compressor_h=c_h,
+            compressor_water_f_h=c_water,
+            compressor_heat_h=c_heat_h,
+            compressor_mean_f_h=c_mean,
+            element_btu=e_btu,
+            element_wh=e_wh,
+            flowing_btu=flowing,
+        )
 
 
 def walk(
@@ -1467,8 +1539,10 @@ def walk(
         nxt = min(
             [_grid_after(t, step), end, *instants[k : k + 1]],
         )
+        took: tuple[TankState, Books] | None = None
         if t in w.at:
-            taken, b = w.drawn(t, state)
+            # Taken once, for the step and any cut of it below.
+            took = taken, b = w.drawn(t, state)
             drops.append((t, state, taken))
             if stop is not None and stop(taken):
                 # A draw here meets it.
@@ -1483,9 +1557,9 @@ def walk(
                     tuple(steps),
                     tuple(drops),
                 )
-        new, b = _step(w, t, nxt, state)
+        new, b = _step(w, t, nxt, state, took)
         if stop is not None and stop(new):
-            at, new, b = _cut(w, t, nxt, state, stop)
+            at, new, b = _cut(w, t, nxt, state, stop, took)
             path.append((at, new))
             steps.append(b)
             return Walked(
@@ -1507,9 +1581,19 @@ def walk(
 
 
 def _step(
-    w: _Walk, a: datetime, b: datetime, state: TankState
+    w: _Walk,
+    a: datetime,
+    b: datetime,
+    state: TankState,
+    took: tuple[TankState, Books] | None = None,
 ) -> tuple[TankState, Books]:
-    taken, drawn = w.drawn(a, state)
+    """The tank from ``a`` to ``b``, the draws at ``a`` taken first:
+    ``took`` is their result (``_Walk.drawn``) where the caller has
+    it."""
+    if a not in w.at:
+        # No draw's books to add: the step's are the whole.
+        return w.step(a, b, state)
+    taken, drawn = w.drawn(a, state) if took is None else took
     new, books = w.step(a, b, taken)
     return new, drawn + books
 
@@ -1520,15 +1604,17 @@ def _cut(
     b: datetime,
     state: TankState,
     stop: Callable[[TankState], bool],
+    took: tuple[TankState, Books] | None = None,
 ) -> tuple[datetime, TankState, Books]:
     """The first instant in ``(a, b]`` ``stop`` holds, to
-    ``CUT_RESOLUTION``, and the tank and the books from ``a`` to it."""
+    ``CUT_RESOLUTION``, and the tank and the books from ``a`` to it.
+    ``took`` is the draws at ``a`` taken (``_step``)."""
     lo, hi = a, b
     while hi - lo > CUT_RESOLUTION:
         mid = lo + (hi - lo) / 2
-        if stop(_step(w, a, mid, state)[0]):
+        if stop(_step(w, a, mid, state, took)[0]):
             hi = mid
         else:
             lo = mid
-    new, books = _step(w, a, hi, state)
+    new, books = _step(w, a, hi, state, took)
     return hi, new, books

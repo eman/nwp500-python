@@ -19,9 +19,9 @@ Interval = tuple[datetime, datetime]
 def instants(frame: pd.DataFrame) -> list[datetime]:
     """The frame's index as instants."""
     # A history's index holds no NaT: each row is a sample's instant.
-    return [
-        cast(datetime, pd.Timestamp(t).to_pydatetime()) for t in frame.index
-    ]
+    return cast(
+        list[datetime], pd.DatetimeIndex(frame.index).to_pydatetime().tolist()
+    )
 
 
 def on_intervals(when: list[datetime], on: np.ndarray) -> list[Interval]:

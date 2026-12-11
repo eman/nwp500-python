@@ -5,6 +5,29 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- **A walk is faster.** A step of the layered tank makes its books
+  once, keeps the heats and the probes' readings it has already worked
+  out, and checks its layers after the jacket's loss, at its end and
+  after a draw. The air is looked up in plain lists, the water's
+  polynomials read their coefficients by name, and
+  ``delivery.deliverable`` works the valve's share in place
+  (``physics.draw.hot_fraction`` takes the mains' heat as
+  ``cold_heat_f=``). A draw is taken once at its instant, not again
+  for its step, ``sim.time_to_ready`` reads its walk on one layout, and
+  ``sim.deliverable_along`` finds the mains once a day. The values are
+  unchanged; over a 48 h walk ``sim.simulate`` took 150 ms and takes
+  94 ms, and ``sim.deliverable_along`` took 92 ms and takes 74 ms.
+  Walking the hours many plans share once is in "Walk the hours many
+  plans share once" in :doc:`/how-to/simulate-heater`.
+- **Scoring and calibration read long histories faster.**
+  ``sim_score``'s interval on ``day_energy_concordance`` counts each
+  bootstrap draw's pairs from how often each day was drawn (3.7 s at a
+  year of days, now under 0.1 s), and ``history_frame.instants``
+  converts the index at once. The values are unchanged.
+
 Version 9.14.6 (2026-12-10)
 ===========================
 
