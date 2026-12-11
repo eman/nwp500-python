@@ -378,8 +378,11 @@ class TankPhysics:
         recovery_model: RecoveryModel | None = None,
         low_confidence_floor: float = 0.0,
         air_readings: pd.DataFrame | None = None,
+        active_step: timedelta = st.ACTIVE_STEP,
     ) -> None:
         self.params = params
+        #: The walk's step while something heats or flows.
+        self.active_step = active_step
         self.layout = st.layout(params)
         #: The water replacing a draw.
         self.draw_inlet_temp_f = (
@@ -546,6 +549,7 @@ class TankPhysics:
             stop=None
             if stop is None
             else (lambda s: stop(*st.observe(lay, s))),
+            active_step=self.active_step,
         )
         points: list[Point] = []
         for k, (at, s) in enumerate(walked.path):
@@ -689,6 +693,7 @@ class TankPhysics:
             valve=self.valve,
             undiluted_share=self.undiluted_share,
             stop=lambda s: st.observe(lay, s)[1] >= target_f,
+            active_step=self.active_step,
         )
 
     def recovery(

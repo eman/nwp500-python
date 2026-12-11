@@ -444,16 +444,19 @@ def mix(state: TankState) -> TankState:
     if all(map(le, layers, layers[1:], strict=False)):
         return state
     heats = state.heats_f
-    pools: list[tuple[float, int]] = []
+    # The pools' heats and their layers, side by side.
+    totals: list[float] = []
+    counts: list[int] = []
     for t in heats:
         total, count = t, 1
-        while pools and pools[-1][0] * count > total * pools[-1][1]:
-            below, n = pools.pop()
-            total, count = total + below, count + n
-        pools.append((total, count))
+        while totals and totals[-1] * count > total * counts[-1]:
+            total += totals.pop()
+            count += counts.pop()
+        totals.append(total)
+        counts.append(count)
     out: list[float] = []
     made: list[float] = []
-    for total, count in pools:
+    for total, count in zip(totals, counts, strict=True):
         # A layer left alone keeps its temperature exactly.
         if count == 1:
             made.append(heats[len(out)])
@@ -1414,9 +1417,8 @@ class _Walk:
                 else None
             )
             wh = power_w(c.params, read_air, water, fan_high=fan) * on_h
-            heat = [
-                x + y for x, y in zip(heat, condenser_heat(lay, q), strict=True)
-            ]
+            # ``condenser_heat`` on layers holding none yet.
+            heat = [0.0 + q * w for w in lay.condenser_weights]
             heat_h = credit * _overlap_h(a, b, c.heats_at, c.off_at)
             c_btu += q
             c_wh += wh

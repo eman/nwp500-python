@@ -701,6 +701,49 @@ window's result from the walk it opens in, and for a window open across
 same keyword inputs for both; ``commands_until`` is the whole span's
 end, so a vacation is judged as the one walk would judge it.
 
+Walk a recovery in longer steps
+===============================
+
+A walk steps every ten minutes while the tank coasts and every minute
+while something heats or flows, so heating is most of its time.
+``active_step`` sets the second:
+
+.. code-block:: python
+
+   from datetime import timedelta
+
+   quick = sim.simulate(scenario, params, active_step=timedelta(minutes=2))
+
+It takes a step that divides ten minutes: 2 or 5 minutes, or 30 seconds
+for a finer walk. A longer step reads the heat pump's map less often,
+so the walk's electricity and the ends of its recoveries move a little.
+Against a walk at 15 seconds, on a three-day scenario and two from a
+cold tank:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``active_step``
+     - Time
+     - Electricity
+     - A recovery's end
+   * - 1 minute (the default)
+     - 1
+     - within 0.25 %
+     - within 1 minute
+   * - 2 minutes
+     - 0.6
+     - within 0.35 %
+     - within 1.5 minutes
+   * - 5 minutes
+     - 0.35
+     - within 0.9 %
+     - within 5 minutes
+
+Draws, writes and the starts and stops of heating still fall on their
+own instants at any step. Use a longer step to weigh many plans against
+each other, then walk the chosen ones again at the default.
+
 Weigh what a change leaves behind
 =================================
 

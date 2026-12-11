@@ -484,7 +484,7 @@ def _layers_of(state: object) -> tuple[float, ...] | None:
     """The layers of a physics state that has them
     (``physics.stratified.TankState``); None for any other, or none."""
     layers = getattr(state, "layers_f", None)
-    return None if layers is None else tuple(float(t) for t in layers)
+    return None if layers is None else tuple(map(float, layers))
 
 
 #: The heater's setpoint resolution, °C: the NWP500 holds a setpoint in
