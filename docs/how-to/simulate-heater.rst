@@ -483,7 +483,7 @@ has no window. To see the windows a schedule gives:
    from nwp500.sim import schedules
 
    windows = schedules.tou_windows(
-       sa.tou_periods(tou),
+       scenario.schedules.tou_periods,
        ZoneInfo(scenario.tz),
        scenario.start,
        scenario.until,
