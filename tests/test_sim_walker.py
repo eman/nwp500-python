@@ -1,0 +1,215 @@
+"""One scenario walked as many short steps (``sim.Walker``): the steps
+end to end are the scenario walked whole."""
+
+import dataclasses
+import math
+from datetime import timedelta
+
+import pytest
+from sim_cases import days_of_draws, peak
+
+from nwp500 import sim
+from nwp500.sim.engine import HeatingInterval
+from nwp500.sim.inputs import Write
+
+P = sim.site_example_params()
+
+
+def _base(*, tou: bool = False, series: bool = False) -> sim.Scenario:
+    """Two days of draws with four windows, one of them open across
+    midnight and one past the end."""
+    s = days_of_draws(2)
+    t0 = s.start
+
+    def window(h0: float, h1: float, gal: float | None) -> sim.DrawWindow:
+        return sim.DrawWindow(
+            start=t0 + timedelta(hours=h0),
+            end=t0 + timedelta(hours=h1),
+            expected_gal=gal,
+        )
+
+    update: dict[str, object] = {
+        "loads": s.loads.model_copy(
+            update={
+                "windows": (
+                    window(0.5, 0.75, 14.0),
+                    window(12.0, 12.4, 18.0),
+                    window(16.25, 18.5, None),
+                    window(47.0, 49.0, 10.0),
+                )
+            }
+        )
+    }
+    if tou:
+        update["schedules"] = peak(14, 2)
+    if series:
+        update["environment"] = s.environment.model_copy(
+            update={
+                "ambient_f": tuple(
+                    (
+                        t0 + timedelta(hours=h),
+                        62.0 + 9.0 * math.sin(h / 24.0 * 2.0 * math.pi),
+                    )
+                    for h in range(-1, 51)
+                )
+            }
+        )
+    return s.model_copy(update=update)
+
+
+def _walked(walker: sim.Walker, every: timedelta, **kw: object) -> sim.Step:
+    s = walker.scenario
+    step: sim.Step | None = None
+    at = s.start
+    while at < s.until:
+        at = min(at + every, s.until)
+        step = walker.step(step, at, **kw)
+    assert step is not None
+    return step
+
+
+def _points(step: sim.Step) -> list[sim.PathPoint]:
+    out: list[sim.PathPoint] = []
+    for one in step.chain():
+        out += one.result.points[1:] if out else one.result.points
+    return out
+
+
+def _same_heating(a: list[HeatingInterval], b: list[HeatingInterval]) -> bool:
+    """Equal intervals, their electricity to rounding (summed by step)."""
+    return len(a) == len(b) and all(
+        (x.start, x.end, x.stop, x.source) == (y.start, y.end, y.stop, y.source)
+        and (x.input_wh is None) == (y.input_wh is None)
+        and (
+            x.input_wh is None
+            or y.input_wh is None
+            or math.isclose(x.input_wh, y.input_wh, rel_tol=1e-9, abs_tol=1e-6)
+        )
+        for x, y in zip(a, b, strict=True)
+    )
+
+
+def _windows(windows: tuple[sim.DrawWindowResult, ...]) -> list[object]:
+    """``windows`` with each one's recovery less its electricity, which
+    the steps sum to rounding (``_same_heating``)."""
+    return [
+        dataclasses.replace(
+            w,
+            recovery=None
+            if w.recovery is None
+            else dataclasses.replace(w.recovery, input_wh=None),
+        )
+        for w in windows
+    ]
+
+
+@pytest.mark.parametrize("minutes", [10, 30, 60, 170])
+@pytest.mark.parametrize(
+    ("tou", "series"),
+    [(False, False), (True, False), (False, True)],
+    ids=["plain", "tou", "air-series"],
+)
+def test_steps_end_to_end_are_the_walk_whole(
+    minutes: int, tou: bool, series: bool
+) -> None:
+    """Points, layers and electricity bit for bit, with one air
+    temperature and with a series of them; the heating intervals with
+    their electricity summed by step; the windows as the whole walk
+    reads them."""
+    s = _base(tou=tou, series=series)
+    whole = sim.simulate(s, P)
+    walker = sim.Walker(s, P)
+    last = _walked(walker, timedelta(minutes=minutes))
+    assert _points(last) == list(whole.points)
+    heating = list(walker.heating(last))
+    assert _same_heating(heating, list(whole.simulation.heating))
+    assert sorted((h.start for h in heating), key=lambda x: x.at) == (
+        whole.simulation.starts
+    )
+    assert _windows(walker.windows(last)) == _windows(whole.windows)
+    assert last.until == s.until
+    assert last.end_settings == whole.end_settings
+    assert last.end_history == whole.end_history
+    assert last.end_state.layers_f == whole.end_state.layers_f
+
+
+def test_a_step_reads_a_window_that_opens_in_it_at_its_onset() -> None:
+    """Cut at the window's start, the step's own reading of it has the
+    whole walk's tank, deliverable gallons and expected volume."""
+    s = _base()
+    whole = sim.simulate(s, P)
+    walker = sim.Walker(s, P)
+    w = s.loads.windows[1]
+    head = walker.step(None, w.start)
+    step = walker.step(head, w.start + timedelta(minutes=10))
+    (got,) = step.result.windows
+    want = whole.windows[1]
+    assert (got.start, got.end) == (want.start, want.end)
+    assert got.expected_gal == want.expected_gal
+    assert got.deliverable_gal == want.deliverable_gal
+    assert got.margin_gal == want.margin_gal
+    assert (got.upper_f, got.lower_f) == (want.upper_f, want.lower_f)
+
+
+def test_many_steps_go_on_from_one() -> None:
+    """A step is not used up: each program from it walks on its own."""
+    s = _base()
+    walker = sim.Walker(s, P)
+    head = walker.step(None, s.start + timedelta(hours=6))
+    until = s.start + timedelta(hours=9)
+    plain = walker.step(head, until)
+    raised = walker.step(
+        head,
+        until,
+        commands=sim.Commands(writes=(Write(at=head.until, setpoint_f=140.0),)),
+    )
+    again = walker.step(head, until)
+    assert again.result.points == plain.result.points
+    assert raised.end_settings.setpoint_f == 140.0
+    assert plain.end_settings.setpoint_f == s.settings.setpoint_f
+    assert raised.result.input_wh > plain.result.input_wh
+    assert raised.before is head
+
+
+def test_a_write_outside_the_step_is_not_made() -> None:
+    s = _base()
+    walker = sim.Walker(s, P)
+    head = walker.step(None, s.start + timedelta(hours=1))
+    later = sim.Commands(
+        writes=(Write(at=s.start + timedelta(hours=5), setpoint_f=140.0),)
+    )
+    step = walker.step(head, s.start + timedelta(hours=2), commands=later)
+    assert step.end_settings.setpoint_f == s.settings.setpoint_f
+
+
+def test_a_step_that_does_not_go_forward_is_refused() -> None:
+    s = _base()
+    walker = sim.Walker(s, P)
+    head = walker.step(None, s.start + timedelta(hours=1))
+    with pytest.raises(ValueError, match="ends after it"):
+        walker.step(head, head.until)
+    with pytest.raises(ValueError, match="ends after it"):
+        walker.step(head, s.until + timedelta(minutes=10))
+
+
+def test_the_first_step_is_simulates_walk() -> None:
+    s = _base()
+    until = s.start + timedelta(hours=4)
+    step = sim.Walker(s, P).step(None, until)
+    want = sim.simulate(
+        s.model_copy(
+            update={
+                "horizon": until - s.start,
+                "loads": s.loads.model_copy(
+                    update={
+                        "draws": tuple(d for d in s.loads.draws if d.at < until)
+                    }
+                ),
+            }
+        ),
+        P,
+        commands_until=s.until,
+    )
+    assert step.result.points == want.points
+    assert step.result.simulation.heating == want.simulation.heating
+    assert step.before is None

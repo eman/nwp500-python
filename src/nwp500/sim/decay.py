@@ -301,7 +301,12 @@ class AmbientSampler:
             end = end.replace(tzinfo=UTC)
         cuts = [start, end]
         if self._stamps is not None:
-            for x in self._stamps:
+            # The samples inside the span, and one either side of it
+            # for the comparison below to decide.
+            stamps = self._at[0]
+            first = bisect_left(stamps, (start - self._base).total_seconds())
+            last = bisect_left(stamps, (end - self._base).total_seconds())
+            for x in stamps[max(0, first - 1) : last + 1]:
                 at = self._base + timedelta(seconds=float(x))
                 if start < at < end:
                     cuts.append(at)
