@@ -585,6 +585,15 @@ class TestConcordance:
         assert got.lo == float(np.quantile(finite, 0.05))
         assert got.hi == float(np.quantile(finite, 0.95))
 
+    def test_its_interval_draws_the_pairs_afresh(self) -> None:
+        # One day out of order among ten: 9 of 45 pairs.
+        metered = [float(k) for k in range(10)]
+        predicted = [*metered[1:], -1.0]
+        got = ss._concordance_stat(predicted, metered)
+        assert got.value == pytest.approx(36 / 45)
+        assert got.n == 10
+        assert got.lo < got.value < got.hi
+
 
 @pytest.mark.parametrize("tz", ["UTC", "America/Los_Angeles", None])
 def test_a_frames_instants_are_its_index(tz: str | None) -> None:
@@ -598,12 +607,3 @@ def test_a_frames_instants_are_its_index(tz: str | None) -> None:
     assert [t.fold for t in got] == [t.fold for t in want]
     assert all(type(t) is datetime for t in got)
     assert (tz == "America/Los_Angeles") == any(t.fold for t in got)
-
-    def test_its_interval_draws_the_pairs_afresh(self) -> None:
-        # One day out of order among ten: 9 of 45 pairs.
-        metered = [float(k) for k in range(10)]
-        predicted = [*metered[1:], -1.0]
-        got = ss._concordance_stat(predicted, metered)
-        assert got.value == pytest.approx(36 / 45)
-        assert got.n == 10
-        assert got.lo < got.value < got.hi
