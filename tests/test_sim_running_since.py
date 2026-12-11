@@ -13,7 +13,9 @@ SETTINGS = sim.Settings(
 )
 
 
-def _scenario(state: sim.HeaterState, **kw: object) -> sim.Scenario:
+def _scenario(
+    state: sim.HeaterState, loads: sim.Loads | None = None
+) -> sim.Scenario:
     return sim.Scenario(
         start=T0,
         horizon=timedelta(hours=6),
@@ -21,20 +23,25 @@ def _scenario(state: sim.HeaterState, **kw: object) -> sim.Scenario:
         state=state,
         settings=SETTINGS,
         environment=sim.Environment(ambient_f=65.0, inlet_f=55.0),
-        **kw,
+        loads=sim.Loads() if loads is None else loads,
     )
 
 
 def _ends(
-    s: sim.Scenario, calls: int, every: timedelta, **first: object
+    s: sim.Scenario,
+    calls: int,
+    every: timedelta,
+    *,
+    running_starts: bool = False,
 ) -> list[sim.HeaterState]:
     """The end states of ``calls`` walks ``every`` long, each from the
-    last one's end; ``first`` goes to the first call alone."""
+    last one's end; ``running_starts`` goes to the first call alone."""
     out: list[sim.HeaterState] = []
     at = s.start
     for i in range(calls):
         step = s.model_copy(update={"start": at, "horizon": every})
-        r = sim.simulate(step, P, **(first if i == 0 else {}))
+        r = sim.simulate(step, P, running_starts=running_starts and i == 0)
+        assert r.end_state is not None
         out.append(r.end_state)
         s = step.model_copy(
             update={
@@ -123,6 +130,7 @@ def test_a_start_in_vacation_has_none() -> None:
         update={"settings": SETTINGS.model_copy(update={"mode": 5})}
     )
     end = sim.simulate(s, P).end_state
+    assert end is not None
     assert not end.compressor_running
     assert end.compressor_running_since is None
 
@@ -147,5 +155,6 @@ def test_a_resume_alone_does_not_make_up_a_start() -> None:
             }
         )
         after = sim.simulate(s, P).end_state
+        assert after is not None
         assert after.compressor_running
         assert after.compressor_running_since == since
