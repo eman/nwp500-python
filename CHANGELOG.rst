@@ -5,6 +5,27 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **A longer step while heating.** ``sim.simulate(...,
+  active_step=timedelta(minutes=2))`` sets the walk's step while
+  something heats or flows (a minute by default; any step that divides
+  ten minutes). At 2 minutes a walk takes 0.6 of the time and its
+  electricity stays within 0.35 % of a walk at 15 seconds; at 5
+  minutes, 0.35 of the time and within 0.9 %. See "Walk a recovery in
+  longer steps" in :doc:`/how-to/simulate-heater`.
+
+Changed
+-------
+
+- **Heating is a little faster, and a forecast works each start out
+  once.** ``sim.forecast`` and ``sim.next_recovery`` no longer walk a
+  recovery again from an instant their search already tried (a
+  forecast that cannot be met took 93 ms and takes 63 ms). A heating
+  step pools its layers on two lists and lays the condenser's heat
+  straight onto them. The values are unchanged.
+
 Version 9.14.7 (2026-12-10)
 ===========================
 

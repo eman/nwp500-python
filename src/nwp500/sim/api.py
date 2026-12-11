@@ -87,6 +87,7 @@ from nwp500.sim.physics.heat_pump import (
     heat_air_outside,
     start_hold_min,
 )
+from nwp500.sim.physics.stratified import ACTIVE_STEP, IDLE_STEP
 from nwp500.sim.physics.stratified import layout as stratified_layout
 from nwp500.sim.ready import (
     MODES,
@@ -273,6 +274,7 @@ def _physics(
     model: RecoveryModel | None,
     defaults: list[str],
     circulation: Circulation | None = None,
+    active_step: timedelta = ACTIVE_STEP,
 ) -> TankPhysics:
     """The physics over ``start`` to ``until``: each draw meets the
     environment's inlet, else the parameters' mains on its own day."""
@@ -306,6 +308,7 @@ def _physics(
         # Where the air leaves the heat pump's range, on the readings
         # themselves, not the grid.
         air_readings=_air_readings(environment),
+        active_step=active_step,
     )
 
 
@@ -646,6 +649,7 @@ def simulate(
     running_hold: float = 0.0,
     running_starts: bool = False,
     commands_until: datetime | None = None,
+    active_step: timedelta = ACTIVE_STEP,
 ) -> SimulationResult:
     """Walk ``scenario`` from its start to its end on ``params``.
 
@@ -692,9 +696,21 @@ def simulate(
     walking one scenario over spans of different lengths passes the
     farthest end, so each walk takes the commands alike.
 
+    ``active_step`` is the walk's step while something heats or flows
+    (``physics.stratified.ACTIVE_STEP``, a minute): one that divides
+    the ten-minute idle step. A longer one walks a recovery in fewer
+    steps and reads the heat pump's map less often, so its electricity
+    and its end come out a little off the minute's: for weighing many
+    walks against each other before walking the chosen ones again at
+    the minute.
+
     Raises ``engine.SimulationError`` when the walk cannot be completed.
     """
     s = scenario
+    if active_step <= timedelta(0) or IDLE_STEP % active_step:
+        raise ValueError(
+            f"active_step must divide the ten-minute idle step: {active_step}"
+        )
     _check_setpoints(s)
     resume = (
         None
@@ -751,6 +767,7 @@ def simulate(
         model=recovery,
         defaults=defaults,
         circulation=circulation,
+        active_step=active_step,
     )
     # To as far past the end as a recovery judges its cap, so one
     # running at the end is judged as in a walk going on past it.
@@ -2456,9 +2473,14 @@ def forecast(
 
     first, estimated = _tank(physics, state, (du, dl))
 
+    coasted: dict[datetime, Any] = {}
+
     def coast_to(when: datetime) -> Any:
-        """The tank coasted to ``when``."""
-        return physics.advance(origin, first, when).state
+        """The tank coasted to ``when``, each instant's worked out
+        once."""
+        if when not in coasted:
+            coasted[when] = physics.advance(origin, first, when).state
+        return coasted[when]
 
     def under_way(when: datetime) -> bool:
         """The start at ``when`` is the compressor running now."""
@@ -2483,15 +2505,24 @@ def forecast(
             else (when - _instant(stopped)).total_seconds() / 60.0,
         )
 
+    predicted: dict[datetime, tuple[Recovered, Any]] = {}
+
     def predict(when: datetime) -> tuple[Recovered, Any]:
-        tank = coast_to(when)
-        return physics.recover(
-            when,
-            tank,
-            stop,
-            hold_minutes=hold_at(when),
-            under_way=under_way(when),
-        ), tank
+        """The recovery started at ``when`` and the tank there, each
+        instant's worked out once: the search comes back to some."""
+        if when not in predicted:
+            tank = coast_to(when)
+            predicted[when] = (
+                physics.recover(
+                    when,
+                    tank,
+                    stop,
+                    hold_minutes=hold_at(when),
+                    under_way=under_way(when),
+                ),
+                tank,
+            )
+        return predicted[when]
 
     served, tank = predict(target)
     served_at = target
@@ -2554,14 +2585,7 @@ def forecast(
         # served clock: its duration is within the refinement's
         # tolerance of the one served.
         trajectory = _on_clock(
-            physics.recover(
-                scheduled_start,
-                tank,
-                stop,
-                hold_minutes=hold_at(scheduled_start),
-                under_way=under_way(scheduled_start),
-            ).trajectory,
-            scheduled_ready,
+            predict(scheduled_start)[0].trajectory, scheduled_ready
         )
     return Forecast(
         status=status,
