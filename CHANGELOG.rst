@@ -5,6 +5,19 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **Stored heat, signed.** ``sim.stored_kwh(..., net=True)`` counts a
+  layer under the line as short of it, so a tank left colder than the
+  line reads below zero. Without ``net`` the figure is as before.
+- **What a recovery's electricity leaves in the tank.**
+  ``sim.recovery_cop(state, settings, environment, params, at=...)``
+  gives the tank's gain over the first heating from a state, over the
+  electricity it took: the heat pump's recovery, or the elements'
+  where the air is outside its range. See "Weigh what a change leaves
+  behind" in :doc:`/how-to/simulate-heater`.
+
 Version 9.15.0 (2026-12-10)
 ===========================
 

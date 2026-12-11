@@ -87,7 +87,12 @@ from nwp500.sim.physics.heat_pump import (
     heat_air_outside,
     start_hold_min,
 )
-from nwp500.sim.physics.stratified import ACTIVE_STEP, IDLE_STEP
+from nwp500.sim.physics.stratified import (
+    ACTIVE_STEP,
+    IDLE_STEP,
+    TankState,
+    energy_btu,
+)
 from nwp500.sim.physics.stratified import layout as stratified_layout
 from nwp500.sim.ready import (
     MODES,
@@ -106,6 +111,7 @@ from nwp500.sim.result import (
     RecoveryResult,
     SimulationResult,
     Trace,
+    heatings,
 )
 from nwp500.sim.schedules import (
     half_c_to_f,
@@ -1077,6 +1083,99 @@ def _unique(items: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def _recovering(
+    state: HeaterState,
+    settings: Settings,
+    environment: Environment,
+    params: HeaterParams,
+    *,
+    at: datetime,
+    model: RecoveryModel | None,
+    history: History | None,
+    schedules: Schedules | None,
+    tz: str,
+    horizon: timedelta,
+) -> SimulationResult:
+    """The walk ``recovery`` reads: from ``at`` with no draws."""
+    kw: dict[str, Any] = {}
+    if history is not None:
+        kw["history"] = history
+    if schedules is not None:
+        kw["schedules"] = schedules
+    return simulate(
+        Scenario(
+            start=at,
+            horizon=horizon,
+            tz=tz,
+            state=state,
+            settings=settings,
+            environment=environment,
+            **kw,
+        ),
+        params,
+        recovery=model,
+    )
+
+
+def recovery_cop(
+    state: HeaterState,
+    settings: Settings,
+    environment: Environment,
+    params: HeaterParams,
+    *,
+    at: datetime,
+    model: RecoveryModel | None = None,
+    history: History | None = None,
+    schedules: Schedules | None = None,
+    tz: str = "UTC",
+    horizon: timedelta = RECOVERY_HORIZON,
+) -> float | None:
+    """What a kWh of electricity leaves in the tank as heat over the
+    first heating from ``at`` (``recovery``'s walk, with no draws): the
+    tank's heat at the heating's end less its heat at the start, over
+    the electricity the heating took, the compressor's start hold
+    included. The heating is every interval that runs on from the first
+    (``result.Heating``): an element beside the compressor, or in its
+    place where the air is outside the heat pump's range.
+
+    The tank walked is ``state``'s as given. For the recovery the
+    heater would start of itself, give a state at its trigger
+    (``settings.hp_lower_on_f``); the heating ends where ``settings``
+    end it. The figure is net of what the jacket loses meanwhile, so it
+    reads under the heat pump's own COP.
+
+    None when no heating begins within ``horizon``, or one took no
+    electricity that could be priced."""
+    result = _recovering(
+        state,
+        settings,
+        environment,
+        params,
+        at=at,
+        model=model,
+        history=history,
+        schedules=schedules,
+        tz=tz,
+        horizon=horizon,
+    )
+    chained = heatings(result.simulation)
+    if not chained:
+        return None
+    heating = chained[0]
+    wh = heating.input_wh
+    if not wh:
+        return None
+    lay = stratified_layout(params)
+    inside = [p for p in result.points if heating.start <= p.at <= heating.end]
+
+    def heat_wh(point: PathPoint) -> float:
+        assert point.layers_f is not None
+        tank = TankState(tuple(point.layers_f))
+        return energy_btu(lay, tank) / BTU_PER_WH
+
+    return (heat_wh(inside[-1]) - heat_wh(inside[0])) / wh
+
+
 def recovery(
     state: HeaterState,
     settings: Settings,
@@ -1097,23 +1196,17 @@ def recovery(
     recovery) and the reservations into it, their local times in
     ``tz``.
     """
-    kw: dict[str, Any] = {}
-    if history is not None:
-        kw["history"] = history
-    if schedules is not None:
-        kw["schedules"] = schedules
-    result = simulate(
-        Scenario(
-            start=at,
-            horizon=horizon,
-            tz=tz,
-            state=state,
-            settings=settings,
-            environment=environment,
-            **kw,
-        ),
+    result = _recovering(
+        state,
+        settings,
+        environment,
         params,
-        recovery=model,
+        at=at,
+        model=model,
+        history=history,
+        schedules=schedules,
+        tz=tz,
+        horizon=horizon,
     )
     first = result.heating[0] if result.heating else None
     reasons = list(result.reasons)

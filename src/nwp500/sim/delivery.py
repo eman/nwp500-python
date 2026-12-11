@@ -31,7 +31,9 @@ line.
 
 **The heat stored above the line** (``stored_kwh``) is what the tank's
 water holds over water at the line, layer by layer: the heat a walk
-leaves at its end, priced the same way for every walk.
+leaves at its end, priced the same way for every walk. Its ``net``
+form counts a layer under the line as short of it, for a tank left
+cold.
 """
 
 import itertools
@@ -119,6 +121,7 @@ def stored_kwh(
     state: HeaterState,
     *,
     line_f: float | None = None,
+    net: bool = False,
 ) -> float:
     """The heat ``state``'s tank holds above ``line_f``, kWh: each
     layer warmer than the line, its gallons times the water's heat
@@ -128,10 +131,15 @@ def stored_kwh(
     them), else the profile its probes stand for, its inversions turned
     over as ``deliverable`` reads them. ``line_f`` is the tank's own
     temperature, °F; None, the readiness line
-    (``ReadinessParams.line_f``)."""
+    (``ReadinessParams.line_f``).
+
+    ``net``: the layers cooler than the line count what they are short
+    of it, so the figure is the tank's heat less a tank all at the
+    line's, below zero for a tank colder than that. It is the plain
+    figure wherever no layer is under the line."""
     lay, tank = _tank(params, state.upper_f, state.lower_f, state.layers_f)
     line = heat_f(params.readiness.line_f if line_f is None else line_f)
-    above = sum(max(0.0, h - line) for h in tank.heats_f)
+    above = sum(h - line if net else max(0.0, h - line) for h in tank.heats_f)
     return above * lay.layer_gal * WATER_BTU_PER_GAL_F / BTU_PER_WH / 1000.0
 
 
