@@ -1568,9 +1568,23 @@ def _concordance_stat(
     p = np.asarray(predicted, dtype=float)
     m = np.asarray(metered, dtype=float)
     rng = np.random.default_rng(SEED)
+    n = len(p)
+    # Each pair of days, once: whether the meter tells them apart, and
+    # whether the prediction orders them as it does. A draw of days is
+    # then how often each was drawn, and its pairs those counts' over
+    # these (each pair counted from both of its days, hence the halves;
+    # whole numbers far under 2**53, so the sums are exact).
+    dm = m[:, None] - m[None, :]
+    apart = dm != 0.0
+    agree = ((p[:, None] - p[None, :]) * dm > 0.0) & apart
+    drawn = np.stack(
+        [np.bincount(rng.integers(0, n, n), minlength=n) for _ in range(N_BOOT)]
+    ).astype(float)
+    totals = ((drawn @ apart.astype(float)) * drawn).sum(axis=1) / 2.0
+    agreed = ((drawn @ agree.astype(float)) * drawn).sum(axis=1) / 2.0
     boot = [
-        _concordance(p[pick], m[pick])
-        for pick in (rng.integers(0, len(p), len(p)) for _ in range(N_BOOT))
+        float(a) / int(t) if t else math.nan
+        for a, t in zip(agreed, totals, strict=True)
     ]
     finite = [b for b in boot if math.isfinite(b)]
     value = _concordance(p, m)
