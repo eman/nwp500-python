@@ -713,6 +713,12 @@ A walk from another's end (``end_state``, ``end_history``,
 hours; without it the first settings are written again at
 ``differs_at``.
 
+``end_state.compressor_running_since`` is when the compressor running
+at the walk's end started, however many walks ago, for a rule that
+counts a run's age (a minimum run before a setpoint is lowered). It is
+None with no compressor running, and for a run that was going before
+the first walk unless that walk's state gave its start.
+
 Cut on a ten-minute mark of the clock (12:00, 12:10): the walk's steps
 end there, and ``r``'s points are then the whole walk's from
 ``differs_at``: exactly with one air temperature
