@@ -462,6 +462,33 @@ which the heater does not report.
 device's reading of the air at its intake for the whole span; a
 forecast does better (`Improve accuracy`_).
 
+**TOU.** ``tou`` is the heater's own TOU schedule as the client reads
+it: the ``TOUInfo`` from ``get_tou_info``, a ``TOUReservationSchedule``,
+or a list of ``TOUPeriod``. Give it whole, the off-peak entries too.
+The simulator works out when the heater holds its heat pump from the
+entries' prices, so you don't turn them into windows yourself. If you
+build the periods by hand, ``sa.tou_periods(tou)`` gives them alone, for
+``sim.Schedules(tou_periods=...)``.
+
+Within each group of entries that share their months and days, the
+windows are the runs of back-to-back entries at the group's highest
+price, each price read at its own ``decimal_point``. A run that ends at
+23:59 goes on into one that starts at 00:00, and a group at one price
+has no window. To see the windows a schedule gives:
+
+.. code-block:: python
+
+   from zoneinfo import ZoneInfo
+
+   from nwp500.sim import schedules
+
+   windows = schedules.tou_windows(
+       sa.tou_periods(tou),
+       ZoneInfo(scenario.tz),
+       scenario.start,
+       scenario.until,
+   )
+
 
 Work in your units
 ==================
