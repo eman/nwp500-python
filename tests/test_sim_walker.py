@@ -10,7 +10,7 @@ from sim_cases import days_of_draws, peak
 
 from nwp500 import sim
 from nwp500.sim.engine import HeatingInterval, PathPoint
-from nwp500.sim.inputs import Write
+from nwp500.sim.inputs import PowerCommand, VacationCommand, Write
 
 P = sim.site_example_params()
 
@@ -217,3 +217,43 @@ def test_the_first_step_is_simulates_walk() -> None:
     assert step.result.points == want.points
     assert step.result.simulation.heating == want.simulation.heating
     assert step.before is None
+
+
+@pytest.mark.parametrize(
+    "commands",
+    [
+        sim.Commands(vacation=VacationCommand(days=1)),
+        sim.Commands(vacation=VacationCommand(days=3)),
+        sim.Commands(power=PowerCommand(on=False)),
+    ],
+    ids=["vacation-returns-inside", "vacation-throughout", "power-off"],
+)
+def test_the_scenarios_commands_are_given_once(commands: sim.Commands) -> None:
+    """A vacation that returns inside the span is not walked, and given
+    again at a later step it would be, its return counted from there."""
+    s = _base().model_copy(update={"commands": commands})
+    whole = sim.simulate(s, P)
+    last = _walked(sim.Walker(s, P), timedelta(hours=3))
+    assert _points(last) == list(whole.points)
+    assert last.end_settings == whole.end_settings
+
+
+def test_a_long_draw_is_in_each_step_it_is_drawn_in() -> None:
+    """Forty minutes of draw across two cuts: the steps take each
+    minute's water once, as the whole walk does."""
+    s = _base()
+    long = sim.Draw(
+        at=s.start + timedelta(hours=3, minutes=45),
+        gallons=30.0,
+        duration_s=2400.0,
+    )
+    s = s.model_copy(
+        update={
+            "loads": s.loads.model_copy(
+                update={"draws": (*s.loads.draws, long)}
+            )
+        }
+    )
+    whole = sim.simulate(s, P)
+    last = _walked(sim.Walker(s, P), timedelta(minutes=30))
+    assert _points(last) == list(whole.points)

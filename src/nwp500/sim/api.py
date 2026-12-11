@@ -14,6 +14,7 @@ import dataclasses
 import itertools
 import json
 import math
+from bisect import bisect_left
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -2886,6 +2887,11 @@ class Walker:
             defaults=tuple(defaults),
             pieces=tuple(_pieces(scenario.loads.draws, params)),
         )
+        #: Each draw with the instants it is drawn at, in order.
+        self._drawn: tuple[tuple[Draw, list[datetime]], ...] = tuple(
+            (d, sorted(at for at, _ in d.pieces()))
+            for d in scenario.loads.draws
+        )
 
     def step(
         self,
@@ -2903,7 +2909,13 @@ class Walker:
         open before the step from the step's start). ``commands`` are
         the step's, in place of the scenario's: a reservation schedule
         written at its start, a write inside it. Of either, the writes
-        at or after the step's start and before ``until`` are made."""
+        at or after the step's start and before ``until`` are made.
+
+        The scenario's own commands are given once, at its start: a
+        later step keeps their reservation schedule and their TOU
+        switch, which the heater holds, and does not give their
+        vacation or their power command again (the settings the step
+        before left carry what those did)."""
         s = self.scenario
         at = s.start if start is None else start.until
         until = _instant(until)
@@ -2913,13 +2925,24 @@ class Walker:
                 f"scenario's end {s.until.isoformat()}: {until.isoformat()}"
             )
         given = s.commands if commands is None else commands
+        if commands is None and start is not None:
+            given = given.model_copy(
+                update={
+                    "vacation": None,
+                    "power": None,
+                    "anti_legionella": None,
+                    "demand_response": None,
+                }
+            )
         update: dict[str, Any] = {
             "start": at,
             "horizon": until - at,
             "loads": s.loads.model_copy(
                 update={
                     "draws": tuple(
-                        d for d in s.loads.draws if _drawn_in(d, at, until)
+                        d
+                        for d, times in self._drawn
+                        if bisect_left(times, at) < bisect_left(times, until)
                     ),
                     "windows": tuple(
                         w
