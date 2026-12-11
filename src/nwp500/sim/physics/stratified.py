@@ -1539,8 +1539,10 @@ def walk(
         nxt = min(
             [_grid_after(t, step), end, *instants[k : k + 1]],
         )
+        took: tuple[TankState, Books] | None = None
         if t in w.at:
-            taken, b = w.drawn(t, state)
+            # Taken once, for the step and any cut of it below.
+            took = taken, b = w.drawn(t, state)
             drops.append((t, state, taken))
             if stop is not None and stop(taken):
                 # A draw here meets it.
@@ -1555,9 +1557,9 @@ def walk(
                     tuple(steps),
                     tuple(drops),
                 )
-        new, b = _step(w, t, nxt, state)
+        new, b = _step(w, t, nxt, state, took)
         if stop is not None and stop(new):
-            at, new, b = _cut(w, t, nxt, state, stop)
+            at, new, b = _cut(w, t, nxt, state, stop, took)
             path.append((at, new))
             steps.append(b)
             return Walked(
@@ -1579,12 +1581,19 @@ def walk(
 
 
 def _step(
-    w: _Walk, a: datetime, b: datetime, state: TankState
+    w: _Walk,
+    a: datetime,
+    b: datetime,
+    state: TankState,
+    took: tuple[TankState, Books] | None = None,
 ) -> tuple[TankState, Books]:
+    """The tank from ``a`` to ``b``, the draws at ``a`` taken first:
+    ``took`` is their result (``_Walk.drawn``) where the caller has
+    it."""
     if a not in w.at:
         # No draw's books to add: the step's are the whole.
         return w.step(a, b, state)
-    taken, drawn = w.drawn(a, state)
+    taken, drawn = w.drawn(a, state) if took is None else took
     new, books = w.step(a, b, taken)
     return new, drawn + books
 
@@ -1595,15 +1604,17 @@ def _cut(
     b: datetime,
     state: TankState,
     stop: Callable[[TankState], bool],
+    took: tuple[TankState, Books] | None = None,
 ) -> tuple[datetime, TankState, Books]:
     """The first instant in ``(a, b]`` ``stop`` holds, to
-    ``CUT_RESOLUTION``, and the tank and the books from ``a`` to it."""
+    ``CUT_RESOLUTION``, and the tank and the books from ``a`` to it.
+    ``took`` is the draws at ``a`` taken (``_step``)."""
     lo, hi = a, b
     while hi - lo > CUT_RESOLUTION:
         mid = lo + (hi - lo) / 2
-        if stop(_step(w, a, mid, state)[0]):
+        if stop(_step(w, a, mid, state, took)[0]):
             hi = mid
         else:
             lo = mid
-    new, books = _step(w, a, hi, state)
+    new, books = _step(w, a, hi, state, took)
     return hi, new, books

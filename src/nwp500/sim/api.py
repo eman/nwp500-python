@@ -606,6 +606,17 @@ def deliverable_along(
     asked, not by the walk."""
     wanted = None if at is None else {_instant(t) for t in at}
     lay = stratified_layout(params)
+    # The mains by day: found once for each, not at every point.
+    mains: dict[date, float] = {}
+
+    def mains_at(at: datetime) -> float:
+        if inlet_f is not None:
+            return inlet_f
+        day = at.date()
+        if day not in mains:
+            mains[day] = params.draw.mains_on(day)
+        return mains[day]
+
     return tuple(
         (
             p.at,
@@ -614,9 +625,7 @@ def deliverable_along(
                 p.upper_f,
                 p.lower_f,
                 p.layers_f,
-                inlet_f=params.draw.mains_on(p.at.date())
-                if inlet_f is None
-                else inlet_f,
+                inlet_f=mains_at(p.at),
                 layout=lay,
             ).gal,
         )
@@ -2011,6 +2020,7 @@ def _mode_run(
     except SimulationError:
         return ModeRun(mode, None, None, ("time_to_ready_unavailable",))
     wh = 0.0
+    lay = stratified_layout(params)
     for pt in result.simulation.points:
         wh += (pt.input_wh or 0.0) + pt.element_wh
         got = deliverable(
@@ -2019,6 +2029,7 @@ def _mode_run(
             pt.lower_f,
             pt.layers_f,
             inlet_f=_inlet_f(s, params, pt.at),
+            layout=lay,
         )
         if got.gal < bath_gal:
             continue

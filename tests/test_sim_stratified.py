@@ -1368,6 +1368,41 @@ class TestAStepsStates:
         assert S.observe(SPREAD, state) != first
         assert S.observe(L, state) == first == S.observe(L, fresh)
 
+    def test_a_draw_is_taken_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Even where the walk stops inside the draw's step and cuts
+        it to find the instant."""
+        taken: list[float] = []
+        draw = S.draw
+
+        def counted(*args: object, **kw: object) -> S.Drawn:
+            taken.append(args[2])  # type: ignore[arg-type]
+            return draw(*args, **kw)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(S, "draw", counted)
+        state = S.TankState.uniform(12, 120.0)
+        at = T0 + timedelta(minutes=30)
+        draws = [S.Delivered(at=at, gal=5.0, inflow_f=58.0)]
+        end = T0 + timedelta(hours=3)
+        whole = S.walk(L, state, T0, end, air_f=_air, draws=draws)
+        # A top the tank cools through inside the draw's own step.
+        after = whole.drops[0][2].layers_f[-1]
+        k = next(i for i, (t, _) in enumerate(whole.path) if t > at)
+        line = (after + whole.path[k][1].layers_f[-1]) / 2.0
+        taken.clear()
+        walked = S.walk(
+            L,
+            state,
+            T0,
+            end,
+            air_f=_air,
+            draws=draws,
+            stop=lambda s: s.layers_f[-1] < line,
+        )
+        assert walked.stopped and at < walked.end < whole.path[k][0]
+        assert taken == [5.0]
+
     def test_a_steps_books_are_its_parts(self) -> None:
         """Each step's books account for the heat its tank gained."""
         walked = _day(S.estimate(L, 125.0, 80.0))

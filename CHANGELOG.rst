@@ -15,9 +15,11 @@ Changed
   polynomials read their coefficients by name, and
   ``delivery.deliverable`` works the valve's share in place
   (``physics.draw.hot_fraction`` takes the mains' heat as
-  ``cold_heat_f=``). The values are unchanged; over a 48 h walk
-  ``sim.simulate`` took 150 ms and takes 94 ms, and
-  ``sim.deliverable_along`` took 92 ms and takes 74 ms. Walking the hours many plans share once is in
+  ``cold_heat_f=``). A draw is taken once at its instant, not again
+  for its step, ``sim.time_to_ready`` reads its walk on one layout, and
+  ``sim.deliverable_along`` finds the mains once a day. The values are
+  unchanged; over a 48 h walk ``sim.simulate`` took 150 ms and takes
+  94 ms, and ``sim.deliverable_along`` took 92 ms and takes 74 ms. Walking the hours many plans share once is in
   "Walk the hours many plans share once" in
   :doc:`/how-to/simulate-heater`.
 
