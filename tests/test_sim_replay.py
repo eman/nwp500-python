@@ -96,12 +96,14 @@ class TestTheStateThen:
         s = _replay(record, 150).scenario
         assert not s.state.compressor_running
         assert s.history.compressor_stopped_at == at(120)
+        assert s.state.compressor_running_since is None
 
     def test_running_says_since_when(self, record: Any) -> None:
         record.set(60, compUse=ON, heatUpperUse=ON)
         s = _replay(record, 92).scenario
         assert s.state.compressor_running
         assert s.history.compressor_stopped_at is None
+        assert s.state.compressor_running_since == at(60)
         assert s.state.element_running_since == at(60)
 
     def test_a_day_without_a_stop_has_none(self, record: Any) -> None:
