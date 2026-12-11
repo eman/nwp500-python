@@ -898,17 +898,18 @@ _DEVICE_MODE: Mapping[HeaterMode, int] = MappingProxyType(
 def _running_since(
     s: Scenario, cycle: Any, *, running_starts: bool
 ) -> datetime | None:
-    """When the run going at the walk's end (``cycle``) started. One
-    that was going at the walk's start started when the scenario's
-    state says (``HeaterState.compressor_running_since``, None for
-    unknown), or at the walk's start for a run started there
-    (``running_starts``): the engine's own record of it begins no
-    earlier than the first walk that met it."""
+    """When the run going at the walk's end (``cycle``) started: its
+    start, for one the heater or a write started in a walk. A run that
+    was going before the first walk that met it (its start's cause
+    ``running``) has that walk's start for the engine's record of it,
+    which is not when it started: it started when the scenario's state
+    says (``HeaterState.compressor_running_since``, None for unknown),
+    or at the walk's start for a run started there
+    (``running_starts``)."""
     if cycle is None:
         return None
-    began = cycle.start.at
-    if not s.state.compressor_running or began > s.start:
-        return began
+    if cycle.start.cause != "running":
+        return cycle.start.at
     if running_starts and s.state.resume is None:
         return s.start
     since = s.state.compressor_running_since

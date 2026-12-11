@@ -125,3 +125,27 @@ def test_a_start_in_vacation_has_none() -> None:
     end = sim.simulate(s, P).end_state
     assert not end.compressor_running
     assert end.compressor_running_since is None
+
+
+def test_a_resume_alone_does_not_make_up_a_start() -> None:
+    """A state that keeps the resume and drops the flags beside it: the
+    run the first walk met going still has no known start, and one a
+    walk started keeps its own."""
+    going = _ends(_scenario(RUNNING), 1, timedelta(minutes=30))[0]
+    started = _ends(_scenario(COLD), 1, timedelta(minutes=30))[0]
+    for end, since in ((going, None), (started, T0)):
+        bare = sim.HeaterState(
+            upper_f=end.upper_f,
+            lower_f=end.lower_f,
+            layers_f=end.layers_f,
+            resume=end.resume,
+        )
+        s = _scenario(bare).model_copy(
+            update={
+                "start": T0 + timedelta(minutes=30),
+                "horizon": timedelta(minutes=30),
+            }
+        )
+        after = sim.simulate(s, P).end_state
+        assert after.compressor_running
+        assert after.compressor_running_since == since
