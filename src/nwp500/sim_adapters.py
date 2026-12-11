@@ -1261,6 +1261,7 @@ def replay(
     state = heater_state(now).model_copy(
         update={
             "compressor_running": running,
+            "compressor_running_since": edge if running else None,
             "element_running_since": upper_edge if upper_on else None,
         }
     )

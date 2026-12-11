@@ -8,6 +8,13 @@ Unreleased
 Added
 -----
 
+- **The end state says when the running compressor started.**
+  ``HeaterState.compressor_running_since`` is filled by
+  ``SimulationResult.end_state`` with the start of the run going at
+  the walk's end, and carried through any number of walks that go on
+  from one another. It is None with no compressor running, and for a
+  run whose start is not known. ``sim_adapters.replay`` fills it from
+  the compressor's last on-edge. A state without it walks as before.
 - **One scenario walked as many short steps.** ``sim.Walker(scenario,
   params)`` makes the physics and the draws once, and
   ``walker.step(step, until)`` walks on from another step's end in

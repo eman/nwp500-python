@@ -257,3 +257,24 @@ def test_a_long_draw_is_in_each_step_it_is_drawn_in() -> None:
     whole = sim.simulate(s, P)
     last = _walked(sim.Walker(s, P), timedelta(minutes=30))
     assert _points(last) == list(whole.points)
+
+
+def test_a_steps_end_says_when_the_running_compressor_started() -> None:
+    """Across steps, the start the whole walk's heating gives."""
+    s = _base()
+    whole = sim.simulate(s, P)
+    first = whole.simulation.heating[0]
+    assert first.source == "compressor"
+    walker = sim.Walker(s, P)
+    step: sim.Step | None = None
+    at = s.start
+    seen = 0
+    while at < first.end - timedelta(minutes=30):
+        at += timedelta(minutes=30)
+        step = walker.step(step, at)
+        if at > first.start.at:
+            assert step.end_state.compressor_running_since == first.start.at
+            seen += 1
+        else:
+            assert step.end_state.compressor_running_since is None
+    assert seen >= 2
