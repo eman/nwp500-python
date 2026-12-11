@@ -205,14 +205,15 @@ class AmbientSampler:
         # A plain datetime, not a Timestamp: `at` subtracts from it on
         # every call and that is now the projection's hot path.
         self._base = idx[0].to_pydatetime()  # pyright: ignore[reportAttributeAccessIssue]
-        self._stamps = np.asarray(
+        stamps = np.asarray(
             (idx - idx[0]) / pd.Timedelta(seconds=1), dtype=float
         )
+        self._stamps = stamps
         self._values = values
         #: The same as plain lists: ``at`` reads one sample at a time,
         #: which a list bisects faster than an array searches.
         self._at: tuple[list[float], list[float]] = (
-            self._stamps.tolist(),
+            stamps.tolist(),
             values.tolist(),
         )
 
