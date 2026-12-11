@@ -438,6 +438,7 @@ _HEAT_COLUMNS = (
     "lower_f",
     "air_f",
     "run_air_min_f",
+    "run_air_min_start_f",
     "humidity_pct",
     "rise_f_h",
     "loss_btu_h",
@@ -463,7 +464,9 @@ def climb_heat(
     air. A row a stretch:
     ``cycle``, ``start``, ``minutes``, ``water_f`` (the mean's mean),
     ``lower_f``, ``air_f``, ``run_air_min_f`` (the least air of every
-    minute of its run to the stretch's end, ``fan_high``),
+    minute of its run to the stretch's end, ``fan_high``) and
+    ``run_air_min_start_f`` (the same to its first minute,
+    ``one_speed``),
     ``humidity_pct``, ``rise_f_h``,
     ``loss_btu_h``, ``heat_btu_h``, the metered ``power_w`` (NaN
     without a reading) and ``cop`` (the heat over the power)."""
@@ -504,6 +507,7 @@ def climb_heat(
                     "lower_f": _mean(s["lower_f"].to_numpy(dtype=float)),
                     "air_f": air,
                     "run_air_min_f": float(coldest[j - 1]),
+                    "run_air_min_start_f": float(coldest[i]),
                     "humidity_pct": _mean(
                         s["humidity_pct"].to_numpy(dtype=float)
                     ),
@@ -812,13 +816,16 @@ def fit_heat_map(
     air the fan runs high under
     (``CompressorParams.fan_high_below_air_f``) the plane is fitted on
     the stretches at the low speed and the fan's step on the rest, as
-    ``fit_power_map`` fits the power's."""
+    ``fit_power_map`` fits the power's, a stretch the fan changed speed
+    in left out of both (``one_speed``)."""
     if len(rows) < MIN_HEAT_STRETCHES:
         return None
+    span = _columns(rows, "air_f", "water_f")
+    rows = rows.loc[one_speed(rows, fan_below_f)]
     air, water, heat, minutes = _columns(
         rows, "air_f", "water_f", "heat_btu_h", "minutes"
     )
-    return _fit_stepped(
+    plane = _fit_stepped(
         rows,
         air,
         water,
@@ -828,6 +835,9 @@ def fit_heat_map(
         fan_below_f,
         MIN_HEAT_STRETCHES,
     )
+    if plane is None:
+        return None
+    return replace(plane, air_f=_span(span[0]), water_f=_span(span[1]))
 
 
 def fit_power_map(
@@ -860,8 +870,10 @@ def fit_power_map(
 
 def heat_map_error(rows: pd.DataFrame, c: CompressorParams) -> float | None:
     """``c``'s heat against ``Evidence.heat``'s stretches, each fan's
-    speed as a walk holds it (``fan_high``): the RMS error weighted by
-    their minutes, BTU/h; None with none."""
+    speed as a walk holds it (``fan_high``) and a stretch the fan
+    changed speed in left out (``one_speed``): the RMS error weighted
+    by their minutes, BTU/h; None with none."""
+    rows = rows.loc[one_speed(rows, c.fan_high_below_air_f)]
     if rows.empty:
         return None
     air, water, heat, minutes = _columns(
@@ -904,6 +916,19 @@ def fan_high(rows: pd.DataFrame, below_f: float | None) -> np.ndarray:
         coldest = rows["run_air_min_f"].to_numpy(dtype=float)
         out = np.where(np.isfinite(coldest), coldest < below_f, out)
     return out
+
+
+def one_speed(rows: pd.DataFrame, below_f: float | None) -> np.ndarray:
+    """Whether each of ``Evidence.heat``'s stretches ran its fan at one
+    speed throughout: not one whose run's air first went under
+    ``below_f`` inside it (``run_air_min_start_f`` at or over it,
+    ``run_air_min_f`` under), whose heat is part the low speed's and
+    part the high's. All True with no ``below_f``, or without those."""
+    keep = np.ones(len(rows), dtype=bool)
+    if below_f is None or "run_air_min_start_f" not in rows.columns:
+        return keep
+    first = rows["run_air_min_start_f"].to_numpy(dtype=float)
+    return ~(fan_high(rows, below_f) & (first >= below_f))
 
 
 def power_map_error(rows: pd.DataFrame, c: CompressorParams) -> float | None:

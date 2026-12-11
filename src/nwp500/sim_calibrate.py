@@ -717,6 +717,7 @@ def _keep_better_heat_pump(
         hpf.MIN_HEAT_STRETCHES,
         len(found.heat),
         refit.n_heat,
+        base.fan_high_below_air_f,
     )
     heated = hpf.with_planes(base, refit.heat if take_heat else None, None)
     take_power = plane(

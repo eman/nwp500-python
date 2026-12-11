@@ -188,7 +188,8 @@ fitted or kept the base's value, and why:
    * - Fan's high speed (BTU/h and W)
      - What the fan's high speed adds to the heat and to the power.
        Each plane is fitted on the climbs of runs whose air stayed at
-       or over the fan's air, and the step on the rest. The fan's air
+       or over the fan's air, and the step on the rest; a climb the
+       air went under it in is left out of the heat's. The fan's air
        is your parameters' ``fan_high_below_air_f``, or 59 °F where
        they have none. With no climb under it the step stays as your
        parameters have it.

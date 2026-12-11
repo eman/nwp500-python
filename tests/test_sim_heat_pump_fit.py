@@ -332,6 +332,8 @@ class TestTheHeat:
         got = hpf.climb_heat(frame, PARAMS)
         coldest = got["run_air_min_f"].to_numpy(dtype=float)
         assert np.isfinite(coldest).all()
+        first = got["run_air_min_start_f"].to_numpy(dtype=float)
+        assert (coldest <= first).all()
         # The least of the run's minutes to the stretch's end is no
         # more than the stretch's own.
         assert (coldest <= got["air_f"].to_numpy(dtype=float) + 1e-9).all()
@@ -701,6 +703,37 @@ class TestTheSlopesSigns:
         assert got is not None
         share = 600.0 / float(rows.loc[under, "minutes"].sum())
         assert got.fan_high == pytest.approx(250.0 + 400.0 * share)
+
+    def test_a_climb_the_fan_changed_speed_in_is_left_out(self) -> None:
+        rows = self._fanned_heat(14)
+        air = rows["air_f"].to_numpy(dtype=float)
+        rows["run_air_min_f"] = air
+        rows["run_air_min_start_f"] = air
+        whole = hpf.fit_heat_map(rows, 60.0)
+        # Its run's air went under 60 °F inside it: half its heat is
+        # the low speed's.
+        crossing = rows.iloc[[0]].assign(
+            air_f=60.5,
+            run_air_min_start_f=61.0,
+            run_air_min_f=59.5,
+            heat_btu_h=9000.0,
+            minutes=600.0,
+        )
+        both = pd.concat([rows, crossing], ignore_index=True)
+        assert list(hpf.one_speed(both, 60.0)) == [True] * len(rows) + [False]
+        assert hpf.one_speed(both, None).all()
+        assert hpf.one_speed(
+            both.drop(columns="run_air_min_start_f"), 60.0
+        ).all()
+        got = hpf.fit_heat_map(both, 60.0)
+        assert got == whole
+        assert got is not None
+        c = hpf.with_planes(
+            replace(default_params().compressor, fan_high_below_air_f=60.0),
+            got,
+            None,
+        )
+        assert hpf.heat_map_error(both, c) == pytest.approx(0.0, abs=1e-6)
 
     def test_too_few_climbs_at_the_low_speed_fit_no_heat(self) -> None:
         rows = self._fanned_heat(9)

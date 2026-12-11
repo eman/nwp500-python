@@ -963,7 +963,7 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        and the heat its plane's plus ``fan_high_heat_btu_h``. The
        example's heat plane was fitted through both speeds, so its heat
        step is 0; a calibration fits the plane on the low speed's
-       climbs and the step on the high's (+245 BTU/hr on 15 climbs of
+       climbs and the step on the high's (+198 BTU/hr on 14 climbs of
        2026-11-14 to 12-11, :doc:`/explanation/simulator`,
        "Accuracy"). A run a
        walk ends under way keeps its fan's speed in its end state; a run

@@ -40,8 +40,8 @@ Added
   while its run's fan is at the high speed, as ``fan_high_w`` is to
   its electricity. A calibration fits the heat's plane on the climbs
   at the low speed and the step on the rest. On one NWP500-65 the step
-  is about +245 BTU/h, and recoveries in air under 59 °F, forecast 14
-  minutes long without it, come 2 minutes long with it. The default is
+  is about +200 BTU/h, and recoveries in air under 59 °F, forecast 14
+  minutes long without it, come 5 minutes long with it. The default is
   0: parameters without it walk as before. ``heat_btu_h``, ``cop``
   and ``evaporator_btu_h`` of ``sim.physics.heat_pump`` take
   ``fan_high`` as ``power_w`` does.
