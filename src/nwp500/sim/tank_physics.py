@@ -38,7 +38,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import pandas as pd
 
@@ -402,12 +402,32 @@ class TankPhysics:
         self.recovery_model = recovery_model
         self.low_confidence_floor = low_confidence_floor
         self.series = t_amb_series
+        #: The series' index and its air, held for ``_air_mean``: a
+        #: frame gives up a column's rows slower than a step walks.
+        self._air: tuple[pd.Index, Any] | None = (
+            (t_amb_series.index, t_amb_series["ambient_f"].to_numpy())
+            if not t_amb_series.empty
+            and t_amb_series.index.is_monotonic_increasing
+            else None
+        )
         self.ambient = AmbientSampler(t_amb_series)
         self.air_readings = (
             None if air_readings is None else AmbientSampler(air_readings)
         )
         self.humidity = humidity
         self.draws_on = draws_on
+
+    def _air_mean(self, start: datetime, end: datetime) -> float | None:
+        """``ambient_window_mean`` over the series, on its rows held."""
+        if self._air is None:
+            return ambient_window_mean(self.series, start, end)
+        index, air = self._air
+        lo = index.searchsorted(pd.Timestamp(start), side="left")  # pyright: ignore[reportCallIssue, reportArgumentType]
+        hi = index.searchsorted(pd.Timestamp(end), side="right")  # pyright: ignore[reportCallIssue, reportArgumentType]
+        if hi <= lo:
+            return None
+        value = float(pd.Series(air[lo:hi]).mean())
+        return value if not math.isnan(value) else None
 
     def estimate(self, upper_f: float, lower_f: float) -> st.TankState:
         return st.mix(st.estimate(self.layout, upper_f, lower_f))
@@ -566,7 +586,7 @@ class TankPhysics:
                 u, lo = st.observe(lay, after)
                 out.append(Point(p.at, u, lo, 0.0, 0.0, state=after))
         points = out
-        mean = ambient_window_mean(self.series, start, walked.end)
+        mean = self._air_mean(start, walked.end)
         reasons: tuple[str, ...] = ()
         if (
             running.compressor is not None
@@ -710,7 +730,7 @@ class TankPhysics:
         upper, lower = self.observe(layers)
         end = start + timedelta(minutes=hold_minutes + physics.minutes)
         amb = self.ambient.at(start)
-        mean = ambient_window_mean(self.series, start, end)
+        mean = self._air_mean(start, end)
         air = amb if mean is None else mean
         got = rate_scale(
             RecoveryContext(

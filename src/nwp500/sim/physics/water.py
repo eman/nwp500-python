@@ -49,17 +49,23 @@ _T = (
 _START_SPAN_F = (20.0, 220.0)
 
 
+# The coefficients by name: the functions below run for every layer of
+# every step, and read a name faster than they unpack a tuple.
+_C0, _C1, _C2, _C3, _C4 = _C
+_, _H1, _H2, _H3, _H4, _H5 = _H
+_A0, _A1, _A2, _A3, _A4, _A5 = _T
+_LOW_F, _HIGH_F = _START_SPAN_F
+
+
 def btu_per_gal_f(temp_f: float) -> float:
     """A gallon's heat per °F at ``temp_f``, BTU."""
-    c0, c1, c2, c3, c4 = _C
     t = temp_f
-    return c0 + t * (c1 + t * (c2 + t * (c3 + t * c4)))
+    return _C0 + t * (_C1 + t * (_C2 + t * (_C3 + t * _C4)))
 
 
 def _raw_heat_f(temp_f: float) -> float:
-    _, h1, h2, h3, h4, h5 = _H
     t = temp_f
-    return t * (h1 + t * (h2 + t * (h3 + t * (h4 + t * h5))))
+    return t * (_H1 + t * (_H2 + t * (_H3 + t * (_H4 + t * _H5))))
 
 
 _OFFSET_F = _REF_F - _raw_heat_f(_REF_F)
@@ -68,19 +74,19 @@ _OFFSET_F = _REF_F - _raw_heat_f(_REF_F)
 def heat_f(temp_f: float) -> float:
     """Water at ``temp_f``'s heat, as the temperature water of a constant
     ``WATER_BTU_PER_GAL_F`` would have with it, °F."""
-    _, h1, h2, h3, h4, h5 = _H
     t = temp_f
-    return _OFFSET_F + t * (h1 + t * (h2 + t * (h3 + t * (h4 + t * h5))))
+    return _OFFSET_F + t * (_H1 + t * (_H2 + t * (_H3 + t * (_H4 + t * _H5))))
 
 
 def temp_f(heat: float) -> float:
     """The temperature whose ``heat_f`` is ``heat``, °F: Newton's
     method from a fitted start (``_T``)."""
-    a0, a1, a2, a3, a4, a5 = _T
     h = heat
-    t = a0 + h * (a1 + h * (a2 + h * (a3 + h * (a4 + h * a5))))
-    low, high = _START_SPAN_F
-    steps = 1 if low <= t <= high else 3
-    for _ in range(steps):
-        t -= (heat_f(t) - heat) * WATER_BTU_PER_GAL_F / btu_per_gal_f(t)
+    t = _A0 + h * (_A1 + h * (_A2 + h * (_A3 + h * (_A4 + h * _A5))))
+    # ``heat_f`` and ``btu_per_gal_f`` written out: a call each per
+    # step is most of what this costs.
+    for _ in range(1 if _LOW_F <= t <= _HIGH_F else 3):
+        at = _OFFSET_F + t * (_H1 + t * (_H2 + t * (_H3 + t * (_H4 + t * _H5))))
+        per_f = _C0 + t * (_C1 + t * (_C2 + t * (_C3 + t * _C4)))
+        t -= (at - heat) * WATER_BTU_PER_GAL_F / per_f
     return t

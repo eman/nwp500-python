@@ -9,12 +9,15 @@ Changed
 -------
 
 - **A walk is faster.** A step of the layered tank makes its books
-  once, keeps the heats its operators have already worked out, checks
-  its layers once after the jacket's loss and once at its end, and
-  ``delivery.deliverable`` takes the mains' heat once per reading
-  (``physics.draw.hot_fraction`` takes it as ``cold_heat_f=``). The
-  values are unchanged; ``sim.simulate`` over a 48 h walk took 150 ms
-  and takes 120 ms. Walking the hours many plans share once is in
+  once, keeps the heats and the probes' readings it has already worked
+  out, and checks its layers after the jacket's loss, at its end and
+  after a draw. The air is looked up in plain lists, the water's
+  polynomials read their coefficients by name, and
+  ``delivery.deliverable`` works the valve's share in place
+  (``physics.draw.hot_fraction`` takes the mains' heat as
+  ``cold_heat_f=``). The values are unchanged; over a 48 h walk
+  ``sim.simulate`` took 150 ms and takes 94 ms, and
+  ``sim.deliverable_along`` took 92 ms and takes 74 ms. Walking the hours many plans share once is in
   "Walk the hours many plans share once" in
   :doc:`/how-to/simulate-heater`.
 

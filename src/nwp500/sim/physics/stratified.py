@@ -76,8 +76,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
-from itertools import pairwise
-from operator import mul
+from operator import le, mul
 from typing import Literal
 
 from nwp500.sim.circulation import steady_share
@@ -442,7 +441,7 @@ def mix(state: TankState) -> TankState:
     result rises from the bottom and holds the same heat. A stable
     state is returned as it is."""
     layers = state.layers_f
-    if all(a <= b for a, b in pairwise(layers)):
+    if all(map(le, layers, layers[1:], strict=False)):
         return state
     heats = state.heats_f
     pools: list[tuple[float, int]] = []
@@ -951,7 +950,8 @@ def draw(
         withdrawn += gal
         remaining -= gal / share
     flowed = flow(lay, state, withdrawn, inflow_f, rises=False)
-    return Drawn(flowed.state, withdrawn, flowed.heat_btu, last)
+    # Checked here: a draw is taken outside a step too.
+    return Drawn(_checked(flowed.state), withdrawn, flowed.heat_btu, last)
 
 
 def deliverable_gal(
@@ -983,13 +983,28 @@ def deliverable_gal(
         return 0.0
     col = _Column(lay, state.heats_f, heat_f(inflow_f))
     line = heat_f(need)
+    cold = col.inflow_f
+
+    def share_of(temp: float) -> float:
+        # ``_tank_share`` on this reading's valve and mains, written
+        # out: it is taken for every piece of the column.
+        if temp <= inflow_f:
+            return 1.0
+        delivered = intercept + slope * temp
+        if temp <= delivered:
+            return 1.0
+        share = min(
+            1.0, max(0.0, (heat_f(delivered) - cold) / (heat_f(temp) - cold))
+        )
+        if share <= 0.0:
+            return 0.0
+        return share + undiluted_share * (1.0 - share)
+
     total = 0.0
     for gal, heat in col.plug():
         if heat < line:
             return total
-        share = _tank_share(
-            temp_f(heat), inflow_f, valve, undiluted_share, col.inflow_f
-        )
+        share = share_of(temp_f(heat))
         if share <= 0.0:
             # The valve takes none of it: the tap never runs under.
             return math.inf
@@ -1010,10 +1025,7 @@ def deliverable_gal(
     pieces = 64
     dx = span / pieces
     for k in range(pieces):
-        temp = temp_f(col.mix_f((k + 0.5) * dx))
-        share = _tank_share(
-            temp, inflow_f, valve, undiluted_share, col.inflow_f
-        )
+        share = share_of(temp_f(col.mix_f((k + 0.5) * dx)))
         if share <= 0.0:
             return math.inf
         total += dx / share
@@ -1026,11 +1038,17 @@ def deliverable_gal(
 def observe(lay: Layout, state: TankState) -> tuple[float, float]:
     """What the upper and the lower probes read, °F: the layers through
     each probe's weights, the lower's offset on it."""
+    # Kept on the state: a step, its stop and its point each read it.
+    kept = state.__dict__.get("_seen")
+    if kept is not None and kept[0] is lay:
+        return kept[1]
     layers = _layers(lay, state)
-    return (
+    seen = (
         _dot(lay.upper_weights, layers),
         _dot(lay.lower_weights, layers) + lay.lower_probe_offset_f,
     )
+    state.__dict__["_seen"] = (lay, seen)
+    return seen
 
 
 def _shape(lay: Layout) -> tuple[float, ...]:
@@ -1353,7 +1371,7 @@ class _Walk:
             state = out.state
             heat += out.heat_btu
             gal += out.withdrawn_gal
-        return _checked(state), Books(drawn_btu=heat, withdrawn_gal=gal)
+        return state, Books(drawn_btu=heat, withdrawn_gal=gal)
 
     def step(
         self, a: datetime, b: datetime, state: TankState

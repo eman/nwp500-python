@@ -138,7 +138,7 @@ class AmbientSampler:
     matter and the one no test would catch at a flat ambient.
     """
 
-    __slots__ = ("_base", "_cold", "_stamps", "_values")
+    __slots__ = ("_at", "_base", "_cold", "_stamps", "_values")
 
     def __init__(self, series: pd.DataFrame) -> None:
         self._stamps: np.ndarray | None = None
@@ -209,6 +209,12 @@ class AmbientSampler:
             (idx - idx[0]) / pd.Timedelta(seconds=1), dtype=float
         )
         self._values = values
+        #: The same as plain lists: ``at`` reads one sample at a time,
+        #: which a list bisects faster than an array searches.
+        self._at: tuple[list[float], list[float]] = (
+            self._stamps.tolist(),
+            values.tolist(),
+        )
 
     @property
     def defaulted(self) -> bool:
@@ -221,25 +227,25 @@ class AmbientSampler:
         if self._stamps is None:
             # Fallback to a reasonable ambient default
             return DEFAULT_AMBIENT_F
-        stamps, values = self._stamps, self._values
+        stamps, values = self._at
 
         # Ensure target is tz-aware
         if target.tzinfo is None:
             target = target.replace(tzinfo=UTC)
         want = (target - self._base).total_seconds()
 
-        pos = int(np.searchsorted(stamps, want))
+        pos = bisect_left(stamps, want)
         if pos <= 0:
-            return float(values[0])
+            return values[0]
         if pos >= len(stamps):
-            return float(values[-1])
+            return values[-1]
 
         lo, hi = pos - 1, pos
         span = stamps[hi] - stamps[lo]
         if span <= 0:  # duplicate timestamps
-            return float(values[hi])
+            return values[hi]
         weight = (want - stamps[lo]) / span
-        return float(values[lo] + weight * (values[hi] - values[lo]))
+        return values[lo] + weight * (values[hi] - values[lo])
 
     def first_under(
         self, start: datetime, end: datetime | None, low: float

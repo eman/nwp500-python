@@ -687,8 +687,10 @@ hours; without it the first settings are written again at
 
 Cut on a ten-minute mark of the clock (12:00, 12:10): the walk's steps
 end there, and ``r``'s points are then the whole walk's from
-``differs_at`` exactly. Cut anywhere else and the steps fall
-differently, so the points differ in their last digits.
+``differs_at``: exactly with one air temperature
+(``Environment.ambient_f`` a number), and to about 1e-11 °F with a
+series of them. Cut anywhere else and the steps fall differently, so
+the points differ in their last digits.
 
 ``r`` holds the electricity and the heating of its own span, and
 ``head`` those of the shared hours. Each walk reads every window in its
