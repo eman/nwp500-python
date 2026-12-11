@@ -1404,18 +1404,18 @@ class _Walk:
                 state = stir(lay, state)
             water = _within(condenser_water_f(lay, state), lay.map_water_f)
             read_air = _within(air, lay.map_air_f)
-            q = (
-                credit
-                * c.scale
-                * heat_btu_h(c.params, read_air, water)
-                * _overlap_h(a, b, c.heats_at, c.off_at)
-            )
-            on_h = _overlap_h(a, b, c.on_at, c.off_at)
             fan = (
                 c.fan_high_at is not None and a >= c.fan_high_at
                 if c.fan_held
                 else None
             )
+            q = (
+                credit
+                * c.scale
+                * heat_btu_h(c.params, read_air, water, fan_high=fan)
+                * _overlap_h(a, b, c.heats_at, c.off_at)
+            )
+            on_h = _overlap_h(a, b, c.on_at, c.off_at)
             wh = power_w(c.params, read_air, water, fan_high=fan) * on_h
             # ``condenser_heat`` on layers holding none yet.
             heat = [0.0 + q * w for w in lay.condenser_weights]

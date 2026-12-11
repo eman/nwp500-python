@@ -263,7 +263,9 @@ class TestTheFits:
         assert got[name].fitted and got[name].value == "18.2"
         got = with_fit(hpf.Plane(410.0, 1.1, 2.7), None)
         assert not got[name].fitted
-        assert got[name].why == "no fan air set"
+        assert got[name].why == (
+            "no metered climb block under 59 °F, the fan's high speed"
+        )
         got = with_fit(hpf.Plane(410.0, 1.1, 2.7), 60.0)
         assert not got[name].fitted
         assert got[name].why == (
@@ -278,6 +280,48 @@ class TestTheFits:
         assert not got[name].fitted and got[name].why == why
         why = with_fit(None, None)["Power at 65 °F air, 120 °F water (W)"].why
         assert why == "400 metered climb blocks place no plane"
+
+    def test_the_heats_fan_step_reports_whether_it_was_fitted(
+        self, history: str
+    ) -> None:
+        done = sc.calibrate(_read(history), ambient=AIR_F)
+        base = done.calibration.params
+        name = "Fan's high speed (BTU/h)"
+
+        def with_fit(heat: hpf.Plane | None) -> dict[str, sc.Term]:
+            fit = hpf.HeatPumpFit(
+                heat=heat,
+                power=None,
+                overshoot_f=None,
+                n_heat=40,
+                n_power=0,
+                n_runs=0,
+                heat_error=None if heat is None else 210.0,
+                power_error=None,
+            )
+            c = replace(base.compressor, fan_high_below_air_f=None)
+            params = hpf.with_heat_pump(replace(base, compressor=c), fit)
+            return _terms(
+                replace(
+                    done,
+                    calibration=replace(
+                        done.calibration, params=params, heat_pump=fit
+                    ),
+                )
+            )
+
+        stepped = hpf.Plane(
+            4400.0, 50.0, -15.0, fan_high=244.5, fan_below_f=59.0
+        )
+        got = with_fit(stepped)
+        assert got[name].fitted and got[name].value == "244"
+        assert got[name].samples == "40 climbs"
+        got = with_fit(hpf.Plane(4400.0, 50.0, -15.0))
+        assert not got[name].fitted
+        assert got[name].why == ("no climb under 59 °F, the fan's high speed")
+        got = with_fit(None)
+        assert not got[name].fitted
+        assert got[name].why == got["Heat per °F of air (BTU/h)"].why
 
     def test_a_heat_pump_fit_reports_its_values_and_errors(
         self, history: str

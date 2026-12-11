@@ -35,9 +35,25 @@ Added
   chain of steps. See "Walk one scenario as many short steps" in
   :doc:`/how-to/simulate-heater`.
 
+- **The fan's high speed adds heat.**
+  ``CompressorParams.fan_high_heat_btu_h`` is added to a walk's heat
+  while its run's fan is at the high speed, as ``fan_high_w`` is to
+  its electricity. A calibration fits the heat's plane on the climbs
+  at the low speed and the step on the rest. On one NWP500-65 the step
+  is about +245 BTU/h, and recoveries in air under 59 °F, forecast 14
+  minutes long without it, come 2 minutes long with it. The default is
+  0: parameters without it walk as before. ``heat_btu_h``, ``cop``
+  and ``evaporator_btu_h`` of ``sim.physics.heat_pump`` take
+  ``fan_high`` as ``power_w`` does.
+
 Changed
 -------
 
+- **A calibration finds the fan's high speed without being told its
+  air.** From parameters whose ``fan_high_below_air_f`` is None it
+  tries 59 °F, and where the record has climbs under it the result
+  carries that air with the fitted steps. Without such climbs the fit
+  is as before.
 - **The air's range is read from the samples in the span.** A walk's
   start looked through every air reading of the series for where the
   air leaves the heat pump's range; it now reads those inside its

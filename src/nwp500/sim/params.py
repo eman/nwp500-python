@@ -440,13 +440,17 @@ class CompressorParams:
         default=0.0, metadata=_p(DEFAULT, "W/°F²")
     )
     #: The air under which the evaporator's fan runs at its high speed,
-    #: °F, and what that speed adds to the electricity, W: the plane's
-    #: power plus ``fan_high_w`` in air under ``fan_high_below_air_f``.
-    #: None reads the plane alone.
+    #: °F, and what that speed adds to the electricity, W, and to the
+    #: heat, BTU/h: the planes' power plus ``fan_high_w`` and heat plus
+    #: ``fan_high_heat_btu_h`` in air under ``fan_high_below_air_f``.
+    #: None reads the planes alone.
     fan_high_below_air_f: float | None = field(
         default=None, metadata=_p(DEFAULT, "°F")
     )
     fan_high_w: float = field(default=0.0, metadata=_p(DEFAULT, "W"))
+    fan_high_heat_btu_h: float = field(
+        default=0.0, metadata=_p(DEFAULT, "BTU/h")
+    )
     #: How much higher the (upper, lower) probes read than the water at
     #: them while the compressor heats, °F: a walk that starts with a
     #: run under way, not started there nor resumed from a walk's end,
@@ -498,6 +502,8 @@ class CompressorParams:
                 raise ValueError("fan_high_below_air_f is not finite")
         if not math.isfinite(self.fan_high_w):
             raise ValueError("fan_high_w is not finite")
+        if not math.isfinite(self.fan_high_heat_btu_h):
+            raise ValueError("fan_high_heat_btu_h is not finite")
         warm = tuple(float(v) for v in self.running_probes_warm_f)
         if len(warm) != 2 or not all(math.isfinite(v) for v in warm):
             raise ValueError("running_probes_warm_f is not (upper, lower)")

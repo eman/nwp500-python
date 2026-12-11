@@ -1,8 +1,9 @@
 """The heat pump as a performance map: the heat it puts into the tank and
 the electricity it draws, each a plane in the air at the heater and the
 lower tank's water about ``params.MAP_REF_AIR_F`` and
-``params.MAP_REF_WATER_F``, the electricity with the evaporator fan's
-high speed added in cold air (``CompressorParams.fan_high_w``). Each is
+``params.MAP_REF_WATER_F``, each with the evaporator fan's high speed
+added in cold air (``CompressorParams.fan_high_w``,
+``fan_high_heat_btu_h``). Each is
 read along its plane wherever the heat pump runs (the walk holds its
 reads to the controller's envelope, ``stratified.Layout.map_air_f`` and
 ``map_water_f``), past the span it was fitted on (``CompressorParams``'
@@ -51,10 +52,29 @@ def _plane(
     return level + per_air * a + per_water * w + per_both * a * w
 
 
-def heat_btu_h(c: CompressorParams, air_f: float, water_f: float) -> float:
+def _fan_high(c: CompressorParams, air_f: float, fan_high: bool | None) -> bool:
+    """Whether a map is read with the fan at its high speed: as
+    ``fan_high`` says, or from the air there alone (None), and never
+    with no air set for it (``fan_high_below_air_f``)."""
+    if c.fan_high_below_air_f is None:
+        return False
+    if fan_high is None:
+        return air_f < c.fan_high_below_air_f
+    return fan_high
+
+
+def heat_btu_h(
+    c: CompressorParams,
+    air_f: float,
+    water_f: float,
+    *,
+    fan_high: bool | None = None,
+) -> float:
     """The heat into the tank with the air at ``air_f`` and the lower
-    tank at ``water_f``, BTU/h."""
-    return _plane(
+    tank at ``water_f``, BTU/h: the plane, and with the fan at its high
+    speed ``CompressorParams.fan_high_heat_btu_h``. ``fan_high`` as
+    ``power_w`` takes it."""
+    q = _plane(
         air_f,
         water_f,
         c.heat_btu_h,
@@ -62,6 +82,9 @@ def heat_btu_h(c: CompressorParams, air_f: float, water_f: float) -> float:
         c.heat_btu_h_per_water_f,
         c.heat_btu_h_per_air_water_f,
     )
+    if _fan_high(c, air_f, fan_high):
+        q += c.fan_high_heat_btu_h
+    return q
 
 
 def power_w(
@@ -84,12 +107,7 @@ def power_w(
         c.power_w_per_water_f,
         c.power_w_per_air_water_f,
     )
-    if fan_high is None:
-        fan_high = (
-            c.fan_high_below_air_f is not None
-            and air_f < c.fan_high_below_air_f
-        )
-    if fan_high and c.fan_high_below_air_f is not None:
+    if _fan_high(c, air_f, fan_high):
         w += c.fan_high_w
     return w
 
@@ -113,21 +131,32 @@ def fan_high_from(
     return first_under(on_at, off_at, c.fan_high_below_air_f)
 
 
-def cop(c: CompressorParams, air_f: float, water_f: float) -> float:
-    """The heat over the electricity there."""
-    return heat_btu_h(c, air_f, water_f) / (
-        power_w(c, air_f, water_f) * BTU_PER_WH
+def cop(
+    c: CompressorParams,
+    air_f: float,
+    water_f: float,
+    *,
+    fan_high: bool | None = None,
+) -> float:
+    """The heat over the electricity there, the fan's speed as the maps
+    take it (``power_w``)."""
+    return heat_btu_h(c, air_f, water_f, fan_high=fan_high) / (
+        power_w(c, air_f, water_f, fan_high=fan_high) * BTU_PER_WH
     )
 
 
 def evaporator_btu_h(
-    c: CompressorParams, air_f: float, water_f: float
+    c: CompressorParams,
+    air_f: float,
+    water_f: float,
+    *,
+    fan_high: bool | None = None,
 ) -> float:
     """The heat it takes from the air there, BTU/h: the heat less the
-    electricity."""
-    return heat_btu_h(c, air_f, water_f) - power_w(c, air_f, water_f) * (
-        BTU_PER_WH
-    )
+    electricity, the fan's speed as the maps take it (``power_w``)."""
+    return heat_btu_h(c, air_f, water_f, fan_high=fan_high) - power_w(
+        c, air_f, water_f, fan_high=fan_high
+    ) * (BTU_PER_WH)
 
 
 def start_hold_min(c: CompressorParams, minutes_off: float | None) -> float:
