@@ -1353,7 +1353,7 @@ class _Walk:
             state = out.state
             heat += out.heat_btu
             gal += out.withdrawn_gal
-        return state, Books(drawn_btu=heat, withdrawn_gal=gal)
+        return _checked(state), Books(drawn_btu=heat, withdrawn_gal=gal)
 
     def step(
         self, a: datetime, b: datetime, state: TankState

@@ -1341,6 +1341,19 @@ class TestAStepsStates:
                 air_f=lambda _: math.nan,
             )
 
+    def test_a_draw_that_is_not_a_number_ends_the_walk(self) -> None:
+        """Even where the walk stops on the tank the draw leaves."""
+        with pytest.raises(ValueError, match="layers must be finite"):
+            S.walk(
+                L,
+                S.TankState.uniform(12, 120.0),
+                T0,
+                T0 + timedelta(hours=1),
+                air_f=_air,
+                draws=[S.Delivered(at=T0, gal=5.0, inflow_f=math.nan)],
+                stop=lambda s: s.layers_f[0] != 120.0,
+            )
+
     def test_a_steps_books_are_its_parts(self) -> None:
         """Each step's books account for the heat its tank gained."""
         walked = _day(S.estimate(L, 125.0, 80.0))

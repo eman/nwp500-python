@@ -663,7 +663,7 @@ start each plan from that walk's end:
 
 .. code-block:: python
 
-   differs_at = ...  # the first instant any two plans differ
+   differs_at = ...  # where the plans first differ, on a ten-minute mark
    head = sim.simulate(
        scenario.model_copy(update={"horizon": differs_at - scenario.start}),
        params,
@@ -674,15 +674,28 @@ start each plan from that walk's end:
            "horizon": scenario.until - differs_at,
            "state": head.end_state,
            "history": head.end_history,
+           "settings": head.end_settings,
            "commands": commands,
        })
        r = sim.simulate(rest, params)
 
-A walk from another's end (``end_state``, ``end_history``) goes on as
-the one walk would have past that instant, so ``r``'s points are the
-whole walk's from ``differs_at``. ``r`` holds the electricity, the
-heating and the windows of its own span; ``head`` holds the shared
-hours'. Pass ``simulate`` the same keyword inputs for both.
+A walk from another's end (``end_state``, ``end_history``,
+``end_settings``) goes on as the one walk would have past that instant.
+``end_settings`` carries a setpoint or a mode written in the shared
+hours; without it the first settings are written again at
+``differs_at``.
+
+Cut on a ten-minute mark of the clock (12:00, 12:10): the walk's steps
+end there, and ``r``'s points are then the whole walk's from
+``differs_at`` exactly. Cut anywhere else and the steps fall
+differently, so the points differ in their last digits.
+
+``r`` holds the electricity and the heating of its own span, and
+``head`` those of the shared hours. Each walk reads every window in its
+loads, one that opened before its start from its start. Read a
+window's result from the walk it opens in, and for a window open across
+``differs_at`` read ``depleted`` from both walks. Pass ``simulate`` the
+same keyword inputs for both.
 
 Weigh what a change leaves behind
 =================================
