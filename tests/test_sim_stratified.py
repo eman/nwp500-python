@@ -1454,3 +1454,16 @@ def test_the_air_between_samples_is_read_as_numpy_interpolates() -> None:
             weight = (seconds - stamps[lo]) / (stamps[pos] - stamps[lo])
             want = float(values[lo] + weight * (values[pos] - values[lo]))
         assert sampler.at(at) == want
+
+
+def test_a_series_with_no_air_is_refused_as_the_sampler_refuses_it() -> None:
+    import pandas as pd
+
+    from nwp500.sim.tank_physics import TankPhysics
+
+    frame = pd.DataFrame(
+        {"other": [1.0, 2.0]},
+        index=pd.date_range("2026-01-01", periods=2, freq="10min", tz="UTC"),
+    )
+    with pytest.raises(ValueError, match="no 'ambient_f' column"):
+        TankPhysics(P, frame, None, draws_on=True)

@@ -402,6 +402,8 @@ class TankPhysics:
         self.recovery_model = recovery_model
         self.low_confidence_floor = low_confidence_floor
         self.series = t_amb_series
+        # First: the sampler refuses a frame with no ``ambient_f``.
+        self.ambient = AmbientSampler(t_amb_series)
         #: The series' index and its air, held for ``_air_mean``: a
         #: frame gives up a column's rows slower than a step walks.
         self._air: tuple[pd.Index, Any] | None = (
@@ -410,7 +412,6 @@ class TankPhysics:
             and t_amb_series.index.is_monotonic_increasing
             else None
         )
-        self.ambient = AmbientSampler(t_amb_series)
         self.air_readings = (
             None if air_readings is None else AmbientSampler(air_readings)
         )

@@ -667,6 +667,7 @@ start each plan from that walk's end:
    head = sim.simulate(
        scenario.model_copy(update={"horizon": differs_at - scenario.start}),
        params,
+       commands_until=scenario.until,
    )
    for commands in plans:
        rest = scenario.model_copy(update={
@@ -677,7 +678,7 @@ start each plan from that walk's end:
            "settings": head.end_settings,
            "commands": commands,
        })
-       r = sim.simulate(rest, params)
+       r = sim.simulate(rest, params, commands_until=scenario.until)
 
 A walk from another's end (``end_state``, ``end_history``,
 ``end_settings``) goes on as the one walk would have past that instant.
@@ -697,7 +698,8 @@ the points differ in their last digits.
 loads, one that opened before its start from its start. Read a
 window's result from the walk it opens in, and for a window open across
 ``differs_at`` read ``depleted`` from both walks. Pass ``simulate`` the
-same keyword inputs for both.
+same keyword inputs for both; ``commands_until`` is the whole span's
+end, so a vacation is judged as the one walk would judge it.
 
 Weigh what a change leaves behind
 =================================
