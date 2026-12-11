@@ -9,7 +9,7 @@ import pytest
 from sim_cases import days_of_draws, peak
 
 from nwp500 import sim
-from nwp500.sim.engine import HeatingInterval
+from nwp500.sim.engine import HeatingInterval, PathPoint
 from nwp500.sim.inputs import Write
 
 P = sim.site_example_params()
@@ -57,19 +57,19 @@ def _base(*, tou: bool = False, series: bool = False) -> sim.Scenario:
     return s.model_copy(update=update)
 
 
-def _walked(walker: sim.Walker, every: timedelta, **kw: object) -> sim.Step:
+def _walked(walker: sim.Walker, every: timedelta) -> sim.Step:
     s = walker.scenario
     step: sim.Step | None = None
     at = s.start
     while at < s.until:
         at = min(at + every, s.until)
-        step = walker.step(step, at, **kw)
+        step = walker.step(step, at)
     assert step is not None
     return step
 
 
-def _points(step: sim.Step) -> list[sim.PathPoint]:
-    out: list[sim.PathPoint] = []
+def _points(step: sim.Step) -> list[PathPoint]:
+    out: list[PathPoint] = []
     for one in step.chain():
         out += one.result.points[1:] if out else one.result.points
     return out
@@ -130,6 +130,7 @@ def test_steps_end_to_end_are_the_walk_whole(
     assert last.until == s.until
     assert last.end_settings == whole.end_settings
     assert last.end_history == whole.end_history
+    assert whole.end_state is not None
     assert last.end_state.layers_f == whole.end_state.layers_f
 
 
@@ -167,7 +168,10 @@ def test_many_steps_go_on_from_one() -> None:
     assert again.result.points == plain.result.points
     assert raised.end_settings.setpoint_f == 140.0
     assert plain.end_settings.setpoint_f == s.settings.setpoint_f
-    assert raised.result.input_wh > plain.result.input_wh
+    more, less = raised.result.input_wh, plain.result.input_wh
+    assert more is not None
+    assert less is not None
+    assert more > less
     assert raised.before is head
 
 
