@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from nwp500 import sim
+from nwp500.sim.api import RECOVERY_HORIZON
 from nwp500.sim.physics import stratified
 from nwp500.sim.result import heatings
 from nwp500.sim.units import BTU_PER_WH
@@ -28,7 +29,7 @@ def _by_hand(state: sim.HeaterState, ambient_f: float) -> float:
     r = sim.simulate(
         sim.Scenario(
             start=T0,
-            horizon=sim.api.RECOVERY_HORIZON,
+            horizon=RECOVERY_HORIZON,
             tz="UTC",
             state=state,
             settings=SETTINGS,
@@ -38,12 +39,14 @@ def _by_hand(state: sim.HeaterState, ambient_f: float) -> float:
     )
     heating = heatings(r.simulation)[0]
     lay = stratified.layout(P)
-    heat = [
-        stratified.energy_btu(lay, stratified.TankState(tuple(p.layers_f)))
-        for p in r.points
-        if heating.start <= p.at <= heating.end
-    ]
-    wh = sum(i.input_wh for i in heating.intervals)
+    heat: list[float] = []
+    for p in r.points:
+        if heating.start <= p.at <= heating.end:
+            assert p.layers_f is not None
+            tank = stratified.TankState(tuple(p.layers_f))
+            heat.append(stratified.energy_btu(lay, tank))
+    wh = heating.input_wh
+    assert wh is not None
     assert wh > 0.0
     return (heat[-1] - heat[0]) / BTU_PER_WH / wh
 
@@ -53,6 +56,7 @@ def test_a_heat_pump_recovery() -> None:
     r = sim.recovery(AT_TRIGGER, SETTINGS, _air(65.0), P, at=T0)
     assert r.interval is not None
     assert r.interval.start.source == "compressor"
+    assert got is not None
     assert got == pytest.approx(_by_hand(AT_TRIGGER, 65.0), rel=1e-12)
     assert 2.0 < got < 4.5
 
@@ -70,6 +74,7 @@ def test_in_air_too_cold_for_the_heat_pump_the_elements_count() -> None:
     r = sim.recovery(AT_TRIGGER, SETTINGS, _air(20.0), P, at=T0)
     assert r.interval is not None
     assert r.interval.start.source == "element"
+    assert got is not None
     assert got == pytest.approx(_by_hand(AT_TRIGGER, 20.0), rel=1e-12)
     # An element's heat, less the jacket's loss meanwhile.
     assert 0.9 < got < 1.0
