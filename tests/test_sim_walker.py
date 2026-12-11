@@ -9,6 +9,7 @@ import pytest
 from sim_cases import days_of_draws, peak
 
 from nwp500 import sim
+from nwp500.sim import ReservationEntry
 from nwp500.sim.engine import HeatingInterval, PathPoint
 from nwp500.sim.inputs import PowerCommand, VacationCommand, Write
 
@@ -278,3 +279,62 @@ def test_a_steps_end_says_when_the_running_compressor_started() -> None:
         else:
             assert step.end_state.compressor_running_since is None
     assert seen >= 2
+
+
+def _reserved() -> sim.Scenario:
+    """Two days with TOU on and a reservation raising the setpoint to
+    140 °F at 10:00 every day."""
+    # 60 °C, in half degrees.
+    entry = ReservationEntry(
+        week=0xFE, hour=10, minute=0, mode=1, setpoint_half_c=120
+    )
+    s = _base(tou=True)
+    return s.model_copy(
+        update={
+            "schedules": s.schedules.model_copy(
+                update={"reservations": (entry,)}
+            )
+        }
+    )
+
+
+def test_what_a_steps_commands_leave_on_the_heater_stays() -> None:
+    """A step clears the reservations and turns TOU off; the steps that
+    go on from it, given no commands, walk as a scenario with neither."""
+    s = _reserved()
+    cut = s.start + timedelta(hours=1)
+    cleared = sim.Commands(reservations=(), tou_enabled=False)
+    bare = sim.simulate(s.model_copy(update={"commands": cleared}), P)
+    kept = sim.simulate(s, P)
+    assert bare.points != kept.points
+
+    walker = sim.Walker(s, P)
+    step = walker.step(
+        walker.step(None, cut), cut + timedelta(hours=2), commands=cleared
+    )
+    at = step.until
+    while at < s.until:
+        at = min(at + timedelta(hours=3), s.until)
+        step = walker.step(step, at)
+    # The first hour was walked with both; nothing of either falls in it.
+    assert _points(step) == list(bare.points)
+    assert step.end_settings.setpoint_f == s.settings.setpoint_f
+
+
+def test_a_later_steps_commands_change_one_and_keep_the_other() -> None:
+    s = _reserved()
+    walker = sim.Walker(s, P)
+    head = walker.step(
+        None,
+        s.start + timedelta(hours=1),
+        commands=sim.Commands(reservations=(), tou_enabled=False),
+    )
+    on = walker.step(
+        head,
+        head.until + timedelta(hours=1),
+        commands=sim.Commands(tou_enabled=True),
+    )
+    assert on.held.tou_enabled is True
+    assert on.held.reservations == ()
+    after = walker.step(on, on.until + timedelta(hours=1))
+    assert after.held == on.held

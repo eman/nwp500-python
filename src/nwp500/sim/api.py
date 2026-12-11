@@ -2914,6 +2914,9 @@ class Step:
     before: Step | None = field(repr=False)
     #: The heater at its end as the engine keeps it, for the walker.
     left: Resume = field(repr=False)
+    #: What the commands up to its end left on the heater beside its
+    #: settings: a reservation schedule written, the TOU switch set.
+    held: Commands = field(repr=False)
 
     @property
     def start(self) -> datetime:
@@ -3031,11 +3034,13 @@ class Walker:
         written at its start, a write inside it. Of either, the writes
         at or after the step's start and before ``until`` are made.
 
-        The scenario's own commands are given once, at its start: a
-        later step keeps their reservation schedule and their TOU
-        switch, which the heater holds, and does not give their
-        vacation or their power command again (the settings the step
-        before left carry what those did)."""
+        A reservation schedule written and the TOU switch set stay as
+        they are on the steps that go on from this one, until a step's
+        commands give another (``reservations``, ``tou_enabled``; None
+        keeps what is there). The scenario's own commands are given
+        once, at its start: a later step does not give their vacation
+        or their power command again (the settings the step before
+        left carry what those did)."""
         s = self.scenario
         at = s.start if start is None else start.until
         until = _instant(until)
@@ -3044,14 +3049,18 @@ class Walker:
                 f"a step from {at.isoformat()} ends after it and by the "
                 f"scenario's end {s.until.isoformat()}: {until.isoformat()}"
             )
-        given = s.commands if commands is None else commands
-        if commands is None and start is not None:
-            given = given.model_copy(
-                update={
-                    "vacation": None,
-                    "power": None,
-                    "anti_legionella": None,
-                    "demand_response": None,
+        if start is None:
+            given = s.commands if commands is None else commands
+        else:
+            # What the heater holds from the steps before, under what
+            # this step's commands give.
+            given = start.held.model_copy(
+                update={"writes": s.commands.writes}
+                if commands is None
+                else {
+                    k: v
+                    for k, v in commands
+                    if k not in ("reservations", "tou_enabled") or v is not None
                 }
             )
         update: dict[str, Any] = {
@@ -3093,7 +3102,10 @@ class Walker:
             made=self._made,
             carried=None if start is None else start.left,
         )
-        return Step(result=result, before=start, left=left)
+        held = Commands(
+            reservations=given.reservations, tou_enabled=given.tou_enabled
+        )
+        return Step(result=result, before=start, left=left, held=held)
 
     def heating(self, step: Step) -> tuple[HeatingInterval, ...]:
         """The heating intervals of the walk from the scenario's start
