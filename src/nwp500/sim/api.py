@@ -2914,8 +2914,9 @@ class Step:
     before: Step | None = field(repr=False)
     #: The heater at its end as the engine keeps it, for the walker.
     left: Resume = field(repr=False)
-    #: What the commands up to its end left on the heater beside its
-    #: settings: a reservation schedule written, the TOU switch set.
+    #: What the heater holds at its end beside its settings: a
+    #: reservation schedule the commands wrote (None: its own), and the
+    #: TOU switch as the commands and its recorded changes leave it.
     held: Commands = field(repr=False)
 
     @property
@@ -3088,12 +3089,39 @@ class Walker:
                 }
             ),
         }
-        if start is not None:
+        # The TOU switch through the step: as it stands at the step's
+        # start, then its recorded changes inside the step.
+        switches = sorted(
+            (_instant(when), on) for when, on in s.schedules.tou_switches
+        )
+        if start is None:
+            on = (
+                s.schedules.tou_enabled
+                if given.tou_enabled is None
+                else given.tou_enabled
+            )
+            inside = [sw for sw in switches if sw[0] < until]
+        else:
+            assert given.tou_enabled is not None
+            on = given.tou_enabled
+            # A command at the step's start is made after a change
+            # recorded at that instant.
+            said = commands is not None and commands.tou_enabled is not None
+            ahead = tuple(
+                sw for sw in switches if (at < sw[0] if said else at <= sw[0])
+            )
+            inside = [sw for sw in ahead if sw[0] < until]
             update |= {
                 "state": start.end_state,
                 "history": start.end_history,
                 "settings": start.end_settings,
+                # The changes recorded before the step are in ``on``.
+                "schedules": s.schedules.model_copy(
+                    update={"tou_switches": ahead}
+                ),
             }
+        # The switch at the step's end.
+        left_on = inside[-1][1] if inside else on
         result, left = _simulate(
             s.model_copy(update=update),
             self.params,
@@ -3102,9 +3130,7 @@ class Walker:
             made=self._made,
             carried=None if start is None else start.left,
         )
-        held = Commands(
-            reservations=given.reservations, tou_enabled=given.tou_enabled
-        )
+        held = Commands(reservations=given.reservations, tou_enabled=left_on)
         return Step(result=result, before=start, left=left, held=held)
 
     def heating(self, step: Step) -> tuple[HeatingInterval, ...]:

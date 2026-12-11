@@ -338,3 +338,70 @@ def test_a_later_steps_commands_change_one_and_keep_the_other() -> None:
     assert on.held.reservations == ()
     after = walker.step(on, on.until + timedelta(hours=1))
     assert after.held == on.held
+
+
+def _switched() -> sim.Scenario:
+    """TOU on with a peak from 14:00 to 02:00, the switch recorded off
+    at 17:00 and on again at 03:00: off, a recovery starts at 19:07
+    that the window would hold."""
+    s = _base(tou=True)
+    t0 = s.start
+    return s.model_copy(
+        update={
+            "schedules": s.schedules.model_copy(
+                update={
+                    "tou_switches": (
+                        (t0 + timedelta(hours=10), False),
+                        (t0 + timedelta(hours=20), True),
+                    )
+                }
+            )
+        }
+    )
+
+
+@pytest.mark.parametrize("minutes", [30, 180])
+def test_the_recorded_tou_switches_are_walked_as_the_whole_walk(
+    minutes: int,
+) -> None:
+    s = _switched()
+    whole = sim.simulate(s, P)
+    assert whole.points != sim.simulate(_base(tou=True), P).points
+    last = _walked(sim.Walker(s, P), timedelta(minutes=minutes))
+    assert _points(last) == list(whole.points)
+    assert last.held.tou_enabled is True
+
+
+def test_a_tou_command_after_a_recorded_switch_off_turns_it_on() -> None:
+    """Switched off on the record at 17:00, turned on by a step's
+    command at 18:00: on from there, through the steps after it, as a
+    walk with the switch recorded on at 18:00."""
+    s = _switched()
+    t0 = s.start
+    at = t0 + timedelta(hours=11)
+    walker = sim.Walker(s, P)
+    step = walker.step(None, at)
+    assert step.held.tou_enabled is False
+    step = walker.step(
+        step,
+        at + timedelta(hours=1),
+        commands=sim.Commands(tou_enabled=True),
+    )
+    assert step.held.tou_enabled is True
+    while step.until < s.until:
+        step = walker.step(step, min(step.until + timedelta(hours=3), s.until))
+    recorded = s.model_copy(
+        update={
+            "schedules": s.schedules.model_copy(
+                update={
+                    "tou_switches": (
+                        *s.schedules.tou_switches,
+                        (at, True),
+                    )
+                }
+            )
+        }
+    )
+    want = sim.simulate(recorded, P)
+    assert want.points != sim.simulate(s, P).points
+    assert _points(step) == list(want.points)
