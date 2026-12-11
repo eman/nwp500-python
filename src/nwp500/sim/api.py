@@ -14,8 +14,9 @@ import dataclasses
 import itertools
 import json
 import math
+from bisect import bisect_left
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from types import MappingProxyType
 from typing import Any, Literal
@@ -37,6 +38,7 @@ from nwp500.sim.decay import AmbientSampler, compute_start_time
 from nwp500.sim.defaults import SITE_CIRCULATION
 from nwp500.sim.delivery import (
     Deliverable,
+    DrawWindowResult,
     deliverable,
     delivery_along,
     draw_domain_judgement,
@@ -69,6 +71,7 @@ from nwp500.sim.inputs import (
     HIGH_DEMAND,
     POWER_OFF,
     VACATION,
+    Commands,
     Draw,
     Environment,
     HeaterState,
@@ -713,17 +716,63 @@ def simulate(
 
     Raises ``engine.SimulationError`` when the walk cannot be completed.
     """
+    return _simulate(
+        scenario,
+        params,
+        recovery=recovery,
+        tou_windows_in_force=tou_windows_in_force,
+        withheld_windows=withheld_windows,
+        inlet_measured=inlet_measured,
+        start_hold=start_hold,
+        running_hold=running_hold,
+        running_starts=running_starts,
+        commands_until=commands_until,
+        active_step=active_step,
+    )[0]
+
+
+@dataclass(frozen=True)
+class _Made:
+    """What a walk makes of its scenario and its parameters alone, made
+    once for the walks of a ``Walker``: the physics over the whole
+    span, what making it defaulted, and every draw as the walk takes
+    it."""
+
+    physics: TankPhysics
+    defaults: tuple[str, ...]
+    pieces: tuple[tuple[datetime, float, bool], ...]
+
+
+def _simulate(
+    scenario: Scenario,
+    params: HeaterParams,
+    *,
+    recovery: RecoveryModel | None = None,
+    tou_windows_in_force: Sequence[tuple[datetime, datetime]] | None = None,
+    withheld_windows: Sequence[tuple[datetime, datetime]] = (),
+    inlet_measured: bool = False,
+    start_hold: Callable[[float | None], float] | None = None,
+    running_hold: float = 0.0,
+    running_starts: bool = False,
+    commands_until: datetime | None = None,
+    active_step: timedelta = ACTIVE_STEP,
+    made: _Made | None = None,
+    carried: Resume | None = None,
+) -> tuple[SimulationResult, Resume]:
+    """``simulate``, and the heater where the walk ended as the engine
+    keeps it. ``made``: what a ``Walker`` made already, in place of
+    making it of the scenario. ``carried``: the scenario's resume
+    (``HeaterState.resume``) as the object it was written from, in
+    place of reading it."""
     s = scenario
     if active_step <= timedelta(0) or IDLE_STEP % active_step:
         raise ValueError(
             f"active_step must divide the ten-minute idle step: {active_step}"
         )
     _check_setpoints(s)
-    resume = (
-        None
-        if s.state.resume is None
-        else Resume.from_document(json.loads(s.state.resume))
-    )
+    resume = carried
+    if resume is None and s.state.resume is not None:
+        resume = Resume.from_document(json.loads(s.state.resume))
     # The probes as read, before a start in Vacation or Power Off stops
     # a running compressor: still read warm over the water (``_warm``).
     read = s.state
@@ -765,17 +814,21 @@ def simulate(
     circulation = Circulation.of(s.loads, params)
     if _circulation_unknown(params, s.loads, s.until):
         reasons.append(CIRCULATION_UNKNOWN)
-    physics = _physics(
-        params,
-        s.environment,
-        s.start,
-        s.until,
-        draws_on=bool(s.loads.draws),
-        model=recovery,
-        defaults=defaults,
-        circulation=circulation,
-        active_step=active_step,
-    )
+    if made is None:
+        physics = _physics(
+            params,
+            s.environment,
+            s.start,
+            s.until,
+            draws_on=bool(s.loads.draws),
+            model=recovery,
+            defaults=defaults,
+            circulation=circulation,
+            active_step=active_step,
+        )
+    else:
+        physics = made.physics
+        defaults += made.defaults
     # To as far past the end as a recovery judges its cap, so one
     # running at the end is judged as in a walk going on past it.
     scheduled = scenario_tou_windows(s, s.start, s.until + RECOVERY_AHEAD)
@@ -792,7 +845,11 @@ def simulate(
         _history_defaults(s.state, s.history, defaults)
     entries = _entries(s, tz, reasons)
     raw = _raw_writes(s, reasons)
-    draws = _pieces(s.loads.draws, params)
+    draws = (
+        _pieces(s.loads.draws, params)
+        if made is None
+        else [d for d in made.pieces if s.start <= d[0] < s.until]
+    )
     # A walk's end state, its resume carried or dropped (into Vacation
     # or Power Off), holds the walk's water, not probes read warm.
     warm = _warm(params, read, running_starts=running_starts)
@@ -853,7 +910,9 @@ def simulate(
     if any(h.source == "compressor" for h in sim.heating):
         reasons += _unfitted(params, "compressor", "power")
     reasons += _ambient_reasons(s.environment)
-    return SimulationResult(
+    ended = _end(s, sim, running_starts=running_starts)
+    left: Resume = ended.pop("resume")
+    result = SimulationResult(
         start=s.start,
         until=s.until,
         simulation=sim,
@@ -891,8 +950,9 @@ def simulate(
             params,
             until=s.until,
         ),
-        **_end(s, sim, running_starts=running_starts),
+        **ended,
     )
+    return result, left
 
 
 #: The device's mode for each of the engine's.
@@ -926,7 +986,8 @@ def _end(
     s: Scenario, sim: Simulation, *, running_starts: bool = False
 ) -> dict[str, Any]:
     """The heater where ``sim`` ended, as the state, the history and the
-    settings of a scenario from there (``SimulationResult.end_state``)."""
+    settings of a scenario from there (``SimulationResult.end_state``),
+    and the resume the state holds (``resume``)."""
     r = sim.resume
     assert r is not None
     last = sim.points[-1]
@@ -955,6 +1016,8 @@ def _end(
             ),
         )
     return {
+        # As ``end_state`` writes it, for a walk that goes on in memory.
+        "resume": r,
         "end_state": HeaterState(
             upper_f=last.upper_f,
             lower_f=last.lower_f,
@@ -2838,3 +2901,319 @@ def active_cycle(
         ),
         defaults_used=tuple(defaults),
     )
+
+
+@dataclass(frozen=True, eq=False)
+class Step:
+    """One walk of a ``Walker``: ``result`` over its span, and where it
+    left the heater for the next to go on from."""
+
+    #: The walk over the step's span, as ``simulate`` gives it.
+    result: SimulationResult
+    #: The step it went on from; None for one from the scenario's start.
+    before: Step | None = field(repr=False)
+    #: The heater at its end as the engine keeps it, for the walker.
+    left: Resume = field(repr=False)
+    #: What the heater holds at its end beside its settings: a
+    #: reservation schedule the commands wrote (None: its own), and the
+    #: TOU switch as the commands and its recorded changes leave it.
+    held: Commands = field(repr=False)
+
+    @property
+    def start(self) -> datetime:
+        return self.result.start
+
+    @property
+    def until(self) -> datetime:
+        return self.result.until
+
+    @property
+    def end_state(self) -> HeaterState:
+        assert self.result.end_state is not None
+        return self.result.end_state
+
+    @property
+    def end_history(self) -> History:
+        assert self.result.end_history is not None
+        return self.result.end_history
+
+    @property
+    def end_settings(self) -> Settings:
+        assert self.result.end_settings is not None
+        return self.result.end_settings
+
+    def chain(self) -> list[Step]:
+        """The steps from the scenario's start to this one, in order."""
+        out: list[Step] = []
+        at: Step | None = self
+        while at is not None:
+            out.append(at)
+            at = at.before
+        return out[::-1]
+
+
+class Walker:
+    """One scenario walked as many short steps, each from where another
+    ended (``step``), for a caller that tries many programs from the
+    same states. What depends on the scenario and the parameters alone
+    is made once, for the whole span: the physics with its air, and the
+    draws as the walk takes them. A step goes on from the one before it
+    in memory.
+
+    Steps cut on ten-minute marks of the clock walk as ``simulate``
+    walks the scenario whole. The keyword inputs are ``simulate``'s."""
+
+    def __init__(
+        self,
+        scenario: Scenario,
+        params: HeaterParams,
+        *,
+        recovery: RecoveryModel | None = None,
+        tou_windows_in_force: Sequence[tuple[datetime, datetime]] | None = None,
+        withheld_windows: Sequence[tuple[datetime, datetime]] = (),
+        inlet_measured: bool = False,
+        start_hold: Callable[[float | None], float] | None = None,
+        running_hold: float = 0.0,
+        running_starts: bool = False,
+        active_step: timedelta = ACTIVE_STEP,
+    ) -> None:
+        self.scenario = scenario
+        self.params = params
+        self._kw: dict[str, Any] = {
+            "recovery": recovery,
+            "tou_windows_in_force": tou_windows_in_force,
+            "withheld_windows": withheld_windows,
+            "inlet_measured": inlet_measured,
+            "start_hold": start_hold,
+            "active_step": active_step,
+            # A vacation is judged to the scenario's end by every step.
+            "commands_until": scenario.until,
+        }
+        #: How the first step takes a compressor running at the start.
+        self._first: dict[str, Any] = {
+            "running_hold": running_hold,
+            "running_starts": running_starts,
+        }
+        defaults: list[str] = []
+        physics = _physics(
+            params,
+            scenario.environment,
+            scenario.start,
+            scenario.until,
+            draws_on=bool(scenario.loads.draws),
+            model=recovery,
+            defaults=defaults,
+            circulation=Circulation.of(scenario.loads, params),
+            active_step=active_step,
+        )
+        self._made = _Made(
+            physics=physics,
+            defaults=tuple(defaults),
+            pieces=tuple(_pieces(scenario.loads.draws, params)),
+        )
+        #: Each draw with the instants it is drawn at, in order.
+        self._drawn: tuple[tuple[Draw, list[datetime]], ...] = tuple(
+            (d, sorted(at for at, _ in d.pieces()))
+            for d in scenario.loads.draws
+        )
+
+    def step(
+        self,
+        start: Step | None,
+        until: datetime,
+        *,
+        commands: Commands | None = None,
+    ) -> Step:
+        """The walk from ``start``'s end to ``until``; from the
+        scenario's start for None.
+
+        The step takes of the scenario's loads what falls in it: each
+        draw's water drawn from its start up to ``until``, and each
+        window open in it, read as ``simulate`` reads one (a window
+        open before the step from the step's start). ``commands`` are
+        the step's, in place of the scenario's: a reservation schedule
+        written at its start, a write inside it. Of either, the writes
+        at or after the step's start and before ``until`` are made.
+
+        A reservation schedule written and the TOU switch set stay as
+        they are on the steps that go on from this one, until a step's
+        commands give another (``reservations``, ``tou_enabled``; None
+        keeps what is there). The scenario's own commands are given
+        once, at its start: a later step does not give their vacation
+        or their power command again (the settings the step before
+        left carry what those did)."""
+        s = self.scenario
+        at = s.start if start is None else start.until
+        until = _instant(until)
+        if not at < until <= s.until:
+            raise ValueError(
+                f"a step from {at.isoformat()} ends after it and by the "
+                f"scenario's end {s.until.isoformat()}: {until.isoformat()}"
+            )
+        if start is None:
+            given = s.commands if commands is None else commands
+        else:
+            # What the heater holds from the steps before, under what
+            # this step's commands give.
+            given = start.held.model_copy(
+                update={"writes": s.commands.writes}
+                if commands is None
+                else {
+                    k: v
+                    for k, v in commands
+                    if k not in ("reservations", "tou_enabled") or v is not None
+                }
+            )
+        update: dict[str, Any] = {
+            "start": at,
+            "horizon": until - at,
+            "loads": s.loads.model_copy(
+                update={
+                    "draws": tuple(
+                        d
+                        for d, times in self._drawn
+                        if bisect_left(times, at) < bisect_left(times, until)
+                    ),
+                    "windows": tuple(
+                        w
+                        for w in s.loads.windows
+                        if _instant(w.start) < until and _instant(w.end) > at
+                    ),
+                }
+            ),
+            "commands": given.model_copy(
+                update={
+                    "writes": tuple(
+                        w for w in given.writes if at <= _instant(w.at) < until
+                    )
+                }
+            ),
+        }
+        # The TOU switch through the step: as it stands at the step's
+        # start, then its recorded changes inside the step.
+        switches = sorted(
+            (_instant(when), on) for when, on in s.schedules.tou_switches
+        )
+        if start is None:
+            on = (
+                s.schedules.tou_enabled
+                if given.tou_enabled is None
+                else given.tou_enabled
+            )
+            inside = [sw for sw in switches if sw[0] < until]
+        else:
+            assert given.tou_enabled is not None
+            on = given.tou_enabled
+            # A command at the step's start is made after a change
+            # recorded at that instant.
+            said = commands is not None and commands.tou_enabled is not None
+            ahead = tuple(
+                sw for sw in switches if (at < sw[0] if said else at <= sw[0])
+            )
+            inside = [sw for sw in ahead if sw[0] < until]
+            update |= {
+                "state": start.end_state,
+                "history": start.end_history,
+                "settings": start.end_settings,
+                # The changes recorded before the step are in ``on``.
+                "schedules": s.schedules.model_copy(
+                    update={"tou_switches": ahead}
+                ),
+            }
+        # The switch at the step's end.
+        left_on = inside[-1][1] if inside else on
+        result, left = _simulate(
+            s.model_copy(update=update),
+            self.params,
+            **self._kw,
+            **(self._first if start is None else {}),
+            made=self._made,
+            carried=None if start is None else start.left,
+        )
+        held = Commands(reservations=given.reservations, tou_enabled=left_on)
+        return Step(result=result, before=start, left=left, held=held)
+
+    def heating(self, step: Step) -> tuple[HeatingInterval, ...]:
+        """The heating intervals of the walk from the scenario's start
+        to ``step``'s end: one a step ended and the next carried on is
+        one interval, its electricity the steps' summed."""
+        out: list[HeatingInterval] = []
+        for one in step.chain():
+            _carry_on_heating(out, one.result.simulation.heating, one.start)
+        return tuple(out)
+
+    def windows(self, step: Step) -> tuple[DrawWindowResult, ...]:
+        """The scenario's draw windows as the walk from its start to
+        ``step``'s end reads them: each from its own onset, over every
+        step it is open in. ``step.result.windows`` reads a window from
+        the step's start and to its end only."""
+        s = self.scenario
+        if not s.loads.windows:
+            return ()
+        points: list[PathPoint] = []
+        delivery: list[float] = []
+        for one in step.chain():
+            r = one.result
+            skip = 1 if points else 0
+            points += r.points[skip:]
+            delivery += r.delivery[skip:]
+        heating = list(self.heating(step))
+        return tuple(
+            draw_windows(
+                Simulation(
+                    points=points, heating=heating, writes=[], reasons=[]
+                ),
+                [
+                    (
+                        w.start,
+                        w.end,
+                        None
+                        if w.expected_gal is None
+                        else self.params.draw.delivered_gal(
+                            w.expected_gal, w.start
+                        ),
+                    )
+                    for w in s.loads.windows
+                ],
+                delivery,
+                self.params,
+                inlet_on=lambda at: _inlet_f(s, self.params, at),
+                forecast=[
+                    (w.expected_count, w.draws_until) for w in s.loads.windows
+                ],
+            )
+        )
+
+
+def _carry_on_heating(
+    heating: list[HeatingInterval],
+    more: Sequence[HeatingInterval],
+    at: datetime,
+) -> None:
+    """Add a step's intervals (``more``, the step from ``at``) to the
+    ``heating`` of the steps before it: one the step before ended at
+    ``at`` and this carried on is one interval, its electricity the two
+    steps' together."""
+    for h in more:
+        j = next(
+            (
+                j
+                for j in range(len(heating) - 1, -1, -1)
+                if h.start.at < at
+                and heating[j].start == h.start
+                and heating[j].source == h.source
+                and heating[j].stop == "horizon"
+                and heating[j].end == at
+            ),
+            None,
+        )
+        if j is None:
+            heating.append(h)
+            continue
+        before = heating[j].input_wh
+        heating[j] = replace(
+            h,
+            input_wh=None
+            if before is None or h.input_wh is None
+            else before + h.input_wh,
+        )

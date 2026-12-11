@@ -24,6 +24,24 @@ Added
   electricity it took: the heat pump's recovery, or the elements'
   where the air is outside its range. See "Weigh what a change leaves
   behind" in :doc:`/how-to/simulate-heater`.
+- **One scenario walked as many short steps.** ``sim.Walker(scenario,
+  params)`` makes the physics and the draws once, and
+  ``walker.step(step, until)`` walks on from another step's end in
+  memory, any number of steps from one. Cut on ten-minute marks the
+  steps are the scenario walked whole, with an air series too. A step
+  costs the walk plus about 0.5 ms, where a resumed ``simulate`` call
+  costs 3 to 9 ms more than the walk. ``walker.heating`` and
+  ``walker.windows`` read the heating and the draw windows over a
+  chain of steps. See "Walk one scenario as many short steps" in
+  :doc:`/how-to/simulate-heater`.
+
+Changed
+-------
+
+- **The air's range is read from the samples in the span.** A walk's
+  start looked through every air reading of the series for where the
+  air leaves the heat pump's range; it now reads those inside its
+  span. The values are unchanged.
 
 Version 9.15.0 (2026-12-10)
 ===========================

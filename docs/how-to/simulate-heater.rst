@@ -738,6 +738,61 @@ window's result from the walk it opens in, and for a window open across
 same keyword inputs for both; ``commands_until`` is the whole span's
 end, so a vacation is judged as the one walk would judge it.
 
+Walk one scenario as many short steps
+=====================================
+
+A planner that tries many programs walks one scenario as thousands of
+short steps, many of them from the same state. ``sim.Walker`` makes
+what depends on the scenario and the parameters once, and each step
+goes on from another in memory:
+
+.. code-block:: python
+
+   walker = sim.Walker(scenario, params)
+   first = walker.step(None, scenario.start + timedelta(hours=1))
+
+   # Two programs from the same state.
+   until = first.until + timedelta(minutes=30)
+   as_is = walker.step(first, until)
+   raised = walker.step(
+       first,
+       until,
+       commands=sim.Commands(
+           writes=(sim.Write(at=first.until, setpoint_f=140.0),)
+       ),
+   )
+
+``step(None, until)`` walks from the scenario's start, and
+``step(a_step, until)`` from where that step ended. A step is not used
+up: any number of steps go on from it. ``step.result`` is the
+``SimulationResult`` of its span, and ``step.end_state``,
+``end_history`` and ``end_settings`` are the heater at its end.
+
+The walker takes of the scenario's loads what falls in each step, so
+the scenario holds the whole span's draws and windows and you don't cut
+them. ``commands`` are the step's own, in place of the scenario's; of
+either, the writes inside the step are made. ``Walker`` takes
+``simulate``'s keyword inputs (``recovery``, ``active_step``,
+``inlet_measured``).
+
+Cut on ten-minute marks of the clock (12:00, 12:10), the steps end to
+end are the scenario walked whole by ``simulate``: the same points and
+electricity, with one air temperature or a series of them. Two things
+are read over the whole chain:
+
+- ``walker.heating(step)`` gives the heating intervals from the
+  scenario's start to the step's end, a recovery that runs across
+  steps as one interval. Its electricity is the steps' summed, so it
+  matches the whole walk's to rounding.
+- ``walker.windows(step)`` reads the scenario's draw windows as the
+  whole walk reads them, each from its own onset.
+  ``step.result.windows`` reads a window over that step alone: cut a
+  step at a window's start and its onset figures (the tank, the
+  deliverable gallons, the margin) are the whole walk's.
+
+A resumed step costs the walk itself plus about half a millisecond,
+where a resumed ``simulate`` call costs 3 to 9 ms more than the walk.
+
 Walk a recovery in longer steps
 ===============================
 
