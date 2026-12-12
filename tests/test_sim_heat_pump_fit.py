@@ -844,17 +844,56 @@ class TestTheSlopesSigns:
             }
         )
 
-    def test_a_recorded_speed_is_the_blocks_whatever_its_air(self) -> None:
+    def test_a_recorded_speed_is_the_blocks_in_the_fit_alone(self) -> None:
         rows = self._recorded(21)
         air = rows["air_f"].to_numpy(dtype=float)
-        assert list(hpf.fan_high(rows, 60.0)) == list(air < 56.0)
+        # A walk's rule reads the air, recorded speed or not.
+        assert list(hpf.fan_high(rows, 60.0)) == list(air < 60.0)
+        assert not hpf.fan_high(rows, None).any()
+        # The fit at 60 °F with the recorded speeds places the step where
+        # they say; without them, where the air does.
+        got = hpf.fit_power_map(rows, 60.0, recorded=True)
+        assert got is not None and got.fan_high == pytest.approx(24.0)
+        blind = hpf.fit_power_map(rows, 60.0)
+        assert blind is not None and blind.fan_high is not None
+        assert blind.fan_high < 23.0
         # A block with none recorded is told by its air.
         some = rows.assign(
             fan_recorded_high=rows["fan_recorded_high"].where(air > 70.0)
         )
-        assert list(hpf.fan_high(some, 60.0)) == list(air < 60.0)
-        # And no fan's air is no high speed.
-        assert not hpf.fan_high(rows, None).any()
+        assert hpf.fit_power_map(some, 60.0, recorded=True) == blind
+
+    def test_the_power_is_judged_by_the_walks_fan(self) -> None:
+        # The judge reads each block's speed as a walk would, from the
+        # air, so the fan's air is judged with the plane.
+        rows = self._recorded(24)
+        fit = hpf.fit_power_map(rows, 56.0, recorded=True)
+        assert fit is not None
+        base = replace(default_params().compressor, fan_high_below_air_f=56.0)
+        right = hpf.with_planes(base, None, fit)
+        wrong = replace(right, fan_high_below_air_f=70.0)
+        got = hpf.power_map_error(rows, right)
+        assert got is not None and got < 1.0
+        off = hpf.power_map_error(rows, wrong)
+        assert off is not None and off > got + 5.0
+
+    def test_a_fan_held_at_one_speed_is_not_read(self) -> None:
+        # A fan's entity held at its low speed through the record: the
+        # speeds place no air, and the power is fitted on its air alone,
+        # the base's step kept where it was.
+        rows = self._recorded(25).assign(fan_recorded_high=0.0)
+        base = replace(
+            default_params().compressor,
+            fan_high_below_air_f=56.0,
+            fan_high_w=5.0,
+        )
+        fit = hpf.fit_heat_pump(
+            hpf.Evidence(heat=pd.DataFrame(), power=rows, runs=pd.DataFrame()),
+            base,
+        )
+        assert fit.power is not None and not fit.power.fan_recorded
+        assert fit.power.fan_high == pytest.approx(24.0)
+        assert fit.power.per_air == pytest.approx(1.2)
 
     def test_the_fans_air_from_its_recorded_speed(self) -> None:
         rows = self._recorded(22)
@@ -953,10 +992,9 @@ class TestTheSlopesSigns:
             got = hpf.power_blocks(frame)
             starts = [t.minute for t in pd.DatetimeIndex(got["start"])]
             high = got["fan_recorded_high"].to_numpy(dtype=float)
-            # In air under any fan's air throughout: told by the
-            # record, and by the air only with none.
-            told = hpf.fan_high(got, 59.0)
-            assert list(told) == [h != 0.0 for h in high]
+            # In air under any fan's air throughout: a walk's rule says
+            # high, whatever was recorded.
+            assert hpf.fan_high(got, 59.0).all()
             return starts, high
 
         # The block the speed changed in is left out.

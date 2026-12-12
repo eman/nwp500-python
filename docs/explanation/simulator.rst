@@ -820,9 +820,13 @@ throughout: 485 at the high, 2,995 at the low. Told by the air alone,
 as a walk tells it (a run's least air so far under the fan's), 59.0
 degF tells 124 of them wrong and 57.2 degF tells 26 wrong, the fewest
 of any air. Fitted on the blocks before the latest 711, with each
-block's speed as recorded, the power's plane and step (+41.4 W) read
-those 711 at 11.3 W RMS; with each block's speed told by 59.0 degF,
-18.3; the parameters before the refit, 29.0.
+block's speed as recorded, the power's plane, step (+41.4 W) and the
+fan's air they place (58.3 degF) read those 711 at 16.4 W RMS, each
+block's speed told by that air as a walk tells it; fitted with every
+speed told by 59.0 degF, 18.3; the parameters before the refit, 29.0.
+A calibration judges the power that way, by the air, since a walk has
+no fan record to read; a record whose fan's speed never changes places
+no air, and its speeds are not read.
 
 Over the 29 days, five runs were under way at a day's start, 00:00
 local, on a hot tank, the lower probe at 126 to 141 degF and 22 to 128

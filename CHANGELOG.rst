@@ -5,6 +5,20 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **A calibration judges the fan's air.** Keep-better scored the power
+  of a record with the fan's speed (``HeaterEntities.fan_rpm``) by each
+  block's recorded speed, so the air a walk switches the fan at was
+  never judged: ``heat_pump_fit.power_map_error`` now tells each
+  block's speed by the air, as a walk does. A record whose fan's speed
+  never changes (an entity held at one value) places no air, and the
+  power is then fitted on the air alone, its recorded speeds not read.
+  On one NWP500-65 the power's error on the latest blocks held out is
+  16.4 W RMS with the fan's speed read, against 18.3 without it (9.15.1
+  said 11.3, scored by the recorded speeds).
+
 Version 9.15.1 (2026-12-11)
 ===========================
 
