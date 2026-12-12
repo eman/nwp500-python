@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+import pandas as pd
 import pytest
 
 from nwp500 import sim, status_history
@@ -100,6 +101,7 @@ def changes_of(
                 sa.HalfCelsius(s.dhw_temperature_setting_raw)  # type: ignore[attr-defined]
             )
         ),
+        fan_rpm=series(lambda s: float(s.target_fan_rpm)),
     )
 
 
@@ -414,6 +416,37 @@ class TestTheReader:
         assert any("operation_mode: 1 states" in n for n in got.notes)
         assert any("unavailable 1 times (2.0 h)" in n for n in got.notes)
         assert any("anti-legionella cycle is not" in n for n in got.notes)
+
+    def test_the_fans_speed(self) -> None:
+        entities = replace(ENTITIES, fan_rpm="sensor.fan")
+        rows = [
+            *_heater_rows(),
+            _row("sensor.fan", T0, "0", "RPM"),
+            _row("sensor.fan", T0 + 20 * H, "550", "RPM"),
+            _row(
+                "sensor.fan", T0 + 20 * H + timedelta(minutes=9), "900", "RPM"
+            ),
+            _row("sensor.fan", T0 + 21 * H, "0", "RPM"),
+        ]
+        client = WindowedClient(rows, UNITS | {"sensor.fan": "RPM"})
+        got = asyncio.run(
+            ha.read_heater_history(
+                cast(ha.HomeAssistantClient, client),
+                entities,
+                T0,
+                T0 + timedelta(days=3),
+            )
+        )
+        assert [v for _, v in got.rows.fan_rpm] == [0.0, 550.0, 900.0, 0.0]
+        frame = sa.change_history(got.rows, got.observed)
+        at = frame.index.get_indexer(
+            [pd.Timestamp(T0 + 20 * H + timedelta(minutes=30))], method="ffill"
+        )[0]
+        assert frame["fan_rpm"].iloc[at] == 900.0
+        # Without the entity the frame has no such column.
+        plain = _read(WindowedClient(_heater_rows(), UNITS))
+        assert not plain.rows.fan_rpm
+        assert "fan_rpm" not in sa.change_history(plain.rows, plain.observed)
 
     def test_it_calibrates(self) -> None:
         client = WindowedClient(_heater_rows(), UNITS)

@@ -1412,7 +1412,7 @@ class _Walk:
             q = (
                 credit
                 * c.scale
-                * heat_btu_h(c.params, read_air, water, fan_high=fan)
+                * heat_btu_h(c.params, read_air, water)
                 * _overlap_h(a, b, c.heats_at, c.off_at)
             )
             on_h = _overlap_h(a, b, c.on_at, c.off_at)

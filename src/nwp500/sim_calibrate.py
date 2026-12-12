@@ -706,25 +706,17 @@ def _keep_better_heat_pump(
         judged.append(j)
         return j.kept == "refit"
 
-    heat_candidate = hpf.with_planes(base, refit.heat, None)
-    # The base and the refit are scored on the same climbs: those the
-    # refit's fan ran at one speed throughout (``one_speed``), which a
-    # base with no fan air or the same one leaves as they are.
-    scored_heat = held_heat.loc[
-        hpf.one_speed(held_heat, heat_candidate.fan_high_below_air_f)
-    ]
     take_heat = plane(
         "heat_map",
         "recovery climbs",
         "compressor",
         refit.heat,
-        len(scored_heat),
-        lambda c: hpf.heat_map_error(scored_heat, c),
-        heat_candidate,
+        len(held_heat),
+        lambda c: hpf.heat_map_error(held_heat, c),
+        hpf.with_planes(base, refit.heat, None),
         hpf.MIN_HEAT_STRETCHES,
         len(found.heat),
         refit.n_heat,
-        base.fan_high_below_air_f,
     )
     heated = hpf.with_planes(base, refit.heat if take_heat else None, None)
     take_power = plane(
@@ -1301,7 +1293,7 @@ _GROUP_TERMS = {
         "Heat at 65 °F air, 120 °F water (BTU/h)",
         "Heat per °F of air (BTU/h)",
         "Heat per °F of water (BTU/h)",
-        "Fan's high speed (BTU/h)",
+        "Cold air's step (BTU/h)",
     ),
     "power_map": (
         "Power at 65 °F air, 120 °F water (W)",
@@ -1313,6 +1305,11 @@ _GROUP_TERMS = {
 }
 
 
+#: The report's line for ``CompressorParams.fan_high_below_air_f``,
+#: which no group judges: it goes with a plane fitted with it.
+FAN_AIR_TERM = "Fan's high speed under air of (°F)"
+
+
 def _values(params: HeaterParams) -> dict[str, str]:
     """The value each judged term holds in ``params``, by report name,
     as the report shows it."""
@@ -1322,7 +1319,7 @@ def _values(params: HeaterParams) -> dict[str, str]:
         _num(c.heat_btu_h, 4),
         _num(c.heat_btu_h_per_air_f),
         _num(c.heat_btu_h_per_water_f),
-        _num(c.fan_high_heat_btu_h),
+        _num(c.cold_air_heat_btu_h),
         _num(c.power_w),
         _num(c.power_w_per_air_f),
         _num(c.power_w_per_water_f),
@@ -1516,13 +1513,15 @@ def report(done: Calibrated) -> list[Term]:
     # parameters', else ``heat_pump_fit.FAN_HIGH_BELOW_AIR_F``); else
     # it is the base's (``heat_pump_fit.with_planes``).
     fan_air = hpf.FAN_HIGH_BELOW_AIR_F if fan is None else fan
+    cold = cp.cold_air_heat_below_f
+    cold_air = hpf.COLD_AIR_HEAT_BELOW_F if cold is None else cold
     heat_fan_fitted = pump.heat is not None and pump.heat.fan_high is not None
     heat_fan_why = (
         heat_why
         if not heat_ok
         else ""
         if heat_fan_fitted
-        else f"no climb under {fan_air:g} °F, the fan's high speed"
+        else f"no climb in air under {cold_air:g} °F"
     )
     *heat_names, heat_fan_name = _GROUP_TERMS["heat_map"]
     terms += [
@@ -1550,7 +1549,7 @@ def report(done: Calibrated) -> list[Term]:
     terms.append(
         Term(
             heat_fan_name,
-            _num(cp.fan_high_heat_btu_h),
+            _num(cp.cold_air_heat_btu_h),
             f"{pump.n_heat} climbs",
             "-",
             heat_ok and heat_fan_fitted,
@@ -1592,6 +1591,30 @@ def report(done: Calibrated) -> list[Term]:
             "-",
             power_ok and fan_fitted,
             fan_why,
+        )
+    )
+    # The fan's air is fitted where the record has its speed, and goes
+    # with a plane fitted with it (``heat_pump_fit.with_planes``).
+    recorded = next(
+        (
+            p.fan_below_f
+            for p in (pump.heat, pump.power)
+            if p is not None and p.fan_recorded and p.fan_high is not None
+        ),
+        None,
+    )
+    terms.append(
+        Term(
+            FAN_AIR_TERM,
+            _num(fan),
+            "-",
+            "-",
+            recorded is not None and recorded == fan,
+            ""
+            if recorded is not None and recorded == fan
+            else "its plane kept the base"
+            if recorded is not None
+            else "the record does not have the fan at both speeds",
         )
     )
     terms += [

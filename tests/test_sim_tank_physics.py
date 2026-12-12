@@ -428,16 +428,18 @@ class TestTheFansHighSpeed:
         # High from the hour on, through the warmer air after three.
         assert wh(fan) - wh(none) == pytest.approx(20.0 * 5.0, rel=1e-6)
 
-    def test_a_run_at_its_high_speed_heats_more(self) -> None:
-        # The air falls under 60 °F an hour in and back over it at three.
+    def test_a_run_in_cold_air_heats_more(self) -> None:
+        # The air is under 60 °F from an hour in to three hours in.
         air = self._air([64.0, 60.0, 56.0, 60.0, 64.0, 64.0, 64.0])
         base = _params()
-        fan = dataclasses.replace(
+        cold = dataclasses.replace(
             base,
             compressor=dataclasses.replace(
                 base.compressor,
-                fan_high_below_air_f=60.0,
-                fan_high_heat_btu_h=300.0,
+                cold_air_heat_below_f=60.0,
+                cold_air_heat_btu_h=300.0,
+                # The fan's own air is another matter.
+                fan_high_below_air_f=None,
             ),
         )
         on = Running(compressor=CompressorRun(on_at=T0, heats_at=T0))
@@ -454,18 +456,18 @@ class TestTheFansHighSpeed:
             return st.energy_btu(lay, last) - st.energy_btu(lay, state)
 
         none = dataclasses.replace(
-            fan,
+            cold,
             compressor=dataclasses.replace(
-                fan.compressor, fan_high_heat_btu_h=0.0
+                cold.compressor, cold_air_heat_btu_h=0.0
             ),
         )
         # Not before the air is under it.
-        assert heat(fan, 1.0) == pytest.approx(heat(none, 1.0))
-        # Then high through the warmer air after three: about 300 BTU/h
-        # over four hours, less what the warmer tank loses and its
+        assert heat(cold, 1.0) == pytest.approx(heat(none, 1.0))
+        # Then for its two hours under it, and not after: about
+        # 300 BTU/h over them, less what the warmer tank loses and its
         # warmer condenser gives up.
-        added = heat(fan, 5.0) - heat(none, 5.0)
-        assert 0.9 * 1200.0 < added < 1200.0
+        added = heat(cold, 5.0) - heat(none, 5.0)
+        assert 0.85 * 600.0 < added < 600.0
 
 
 class TestState:

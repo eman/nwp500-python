@@ -326,20 +326,6 @@ class TestTheHeat:
                 r.heat_btu_h / (r.power_w * 3.412141633),  # type: ignore[attr-defined]
             )
 
-    def test_a_stretch_carries_its_runs_coldest_air(
-        self, frame: pd.DataFrame
-    ) -> None:
-        got = hpf.climb_heat(frame, PARAMS)
-        coldest = got["run_air_min_f"].to_numpy(dtype=float)
-        assert np.isfinite(coldest).all()
-        first = got["run_air_min_start_f"].to_numpy(dtype=float)
-        assert (coldest <= first).all()
-        # The least of the run's minutes to the stretch's end is no
-        # more than the stretch's own.
-        assert (coldest <= got["air_f"].to_numpy(dtype=float) + 1e-9).all()
-        least = float(frame["air_f"].to_numpy(dtype=float).min())
-        assert (coldest >= least).all()
-
     def test_the_ends_loss_is_priced(self, frame: pd.DataFrame) -> None:
         """The heat is what the tank kept plus what it lost: through its
         sides, its bottom and its top, the tank mixed."""
@@ -642,9 +628,8 @@ class TestTheSlopesSigns:
         assert hpf.with_planes(base, None, got).fan_high_w == 18.0
 
     @staticmethod
-    def _fanned_heat(seed: int, n: int = 60) -> pd.DataFrame:
-        # 50 BTU/h per °F of air, and the fan's high speed 250 BTU/h
-        # under 60 °F.
+    def _cold_heat(seed: int, n: int = 60) -> pd.DataFrame:
+        # 50 BTU/h per °F of air, and 250 BTU/h more in air under 60 °F.
         rng = np.random.default_rng(seed)
         air = rng.uniform(45.0, 90.0, n)
         water = rng.uniform(114.0, 144.0, n)
@@ -660,8 +645,8 @@ class TestTheSlopesSigns:
             }
         )
 
-    def test_the_heat_is_fitted_with_its_fan(self) -> None:
-        rows = self._fanned_heat(5)
+    def test_the_heat_is_fitted_with_its_cold_airs_step(self) -> None:
+        rows = self._cold_heat(5)
         got = hpf.fit_heat_map(rows, 60.0)
         assert got is not None
         assert got.level == pytest.approx(4500.0)
@@ -669,34 +654,43 @@ class TestTheSlopesSigns:
         assert got.per_water == pytest.approx(-17.0)
         assert got.fan_high == pytest.approx(250.0)
         assert got.fan_below_f == 60.0
-        # The span is every stretch's, the fan's high speed's too.
+        # The span is every stretch's, the cold air's too.
         assert got.air_f is not None
         assert got.air_f[0] < 50.0
-        # A plane through both speeds takes the step into its slopes.
+        # A plane through all of them takes the step into its slopes.
         plain = hpf.fit_heat_map(rows)
         assert plain is not None
         assert plain.fan_high is None and plain.fan_below_f is None
         assert plain.per_air < 49.0
-        c = hpf.with_planes(
-            replace(default_params().compressor, fan_high_below_air_f=60.0),
-            got,
-            None,
-        )
-        assert c.fan_high_heat_btu_h == pytest.approx(250.0)
+        base = default_params().compressor
+        c = hpf.with_planes(base, got, None)
+        assert c.cold_air_heat_btu_h == pytest.approx(250.0)
+        assert c.cold_air_heat_below_f == 60.0
+        # The fan's own air and step are the power's.
+        assert c.fan_high_below_air_f == base.fan_high_below_air_f
+        assert c.fan_high_w == base.fan_high_w
         assert hpf.heat_map_error(rows, c) == pytest.approx(0.0, abs=1e-6)
 
+    def test_the_heats_step_is_whatever_the_fans_speed(self) -> None:
+        rows = self._cold_heat(6)
+        # Half the cold stretches at the fan's low speed, as recorded.
+        rows["fan_recorded_high"] = np.arange(len(rows)) % 2.0
+        assert hpf.fit_heat_map(rows, 60.0) == hpf.fit_heat_map(
+            rows.drop(columns="fan_recorded_high"), 60.0
+        )
+
     def test_the_heats_step_is_not_negative(self) -> None:
-        rows = self._fanned_heat(7)
+        rows = self._cold_heat(7)
         rows["heat_btu_h"] -= 600.0 * (rows["air_f"] < 60.0)
         got = hpf.fit_heat_map(rows, 60.0)
         assert got is not None
         assert got.fan_high == 0.0
 
     def test_the_heats_step_weighs_each_stretch_by_its_minutes(self) -> None:
-        rows = self._fanned_heat(8)
+        rows = self._cold_heat(8)
         under = rows["air_f"].to_numpy(dtype=float) < 60.0
         first = int(np.flatnonzero(under)[0])
-        # One long stretch at the high speed reads 400 BTU/h higher.
+        # One long stretch in cold air reads 400 BTU/h higher.
         rows.loc[first, "heat_btu_h"] += 400.0
         rows.loc[first, "minutes"] = 600.0
         got = hpf.fit_heat_map(rows, 60.0)
@@ -704,75 +698,56 @@ class TestTheSlopesSigns:
         share = 600.0 / float(rows.loc[under, "minutes"].sum())
         assert got.fan_high == pytest.approx(250.0 + 400.0 * share)
 
-    def test_a_climb_the_fan_changed_speed_in_is_left_out(self) -> None:
-        rows = self._fanned_heat(14)
-        air = rows["air_f"].to_numpy(dtype=float)
-        rows["run_air_min_f"] = air
-        rows["run_air_min_start_f"] = air
-        whole = hpf.fit_heat_map(rows, 60.0)
-        # Its run's air went under 60 °F inside it: half its heat is
-        # the low speed's.
-        crossing = rows.iloc[[0]].assign(
-            air_f=60.5,
-            run_air_min_start_f=61.0,
-            run_air_min_f=59.5,
-            heat_btu_h=9000.0,
-            minutes=600.0,
-        )
-        both = pd.concat([rows, crossing], ignore_index=True)
-        assert list(hpf.one_speed(both, 60.0)) == [True] * len(rows) + [False]
-        assert hpf.one_speed(both, None).all()
-        assert hpf.one_speed(
-            both.drop(columns="run_air_min_start_f"), 60.0
-        ).all()
-        got = hpf.fit_heat_map(both, 60.0)
-        assert got == whole
-        assert got is not None
-        c = hpf.with_planes(
-            replace(default_params().compressor, fan_high_below_air_f=60.0),
-            got,
-            None,
-        )
-        assert hpf.heat_map_error(both, c) == pytest.approx(0.0, abs=1e-6)
-
-    def test_a_step_goes_only_with_the_air_it_was_fitted_under(self) -> None:
+    def test_a_fans_step_goes_only_with_the_air_it_was_fitted_under(
+        self,
+    ) -> None:
         base = replace(default_params().compressor, fan_high_below_air_f=59.0)
-        at_60 = hpf.Plane(4400.0, 50.0, -15.0, fan_high=200.0, fan_below_f=60.0)
-        with pytest.raises(ValueError, match="60 °F"):
-            hpf.with_planes(base, at_60, None)
-        none = replace(base, fan_high_below_air_f=None)
         at_58 = hpf.Plane(400.0, 1.2, 2.7, fan_high=24.0, fan_below_f=58.0)
         with pytest.raises(ValueError, match="58 °F"):
-            hpf.with_planes(none, at_60, at_58)
-        assert hpf.with_planes(none, at_60, None).fan_high_below_air_f == 60.0
+            hpf.with_planes(base, None, at_58)
+        none = replace(base, fan_high_below_air_f=None)
+        assert hpf.with_planes(none, None, at_58).fan_high_below_air_f == 58.0
+        # One fitted on the fan's recorded speeds brings its own.
+        recorded = replace(at_58, fan_recorded=True)
+        got = hpf.with_planes(base, None, recorded)
+        assert got.fan_high_below_air_f == 58.0
+        assert got.fan_high_w == 24.0
+        # The heat's step brings its own air, which is not the fan's.
+        at_60 = hpf.Plane(4400.0, 50.0, -15.0, fan_high=200.0, fan_below_f=60.0)
+        got = hpf.with_planes(base, at_60, None)
+        assert got.cold_air_heat_below_f == 60.0
+        assert got.fan_high_below_air_f == 59.0
 
-    def test_too_few_climbs_at_the_low_speed_fit_no_heat(self) -> None:
-        rows = self._fanned_heat(9)
+    def test_too_few_climbs_in_warmer_air_fit_no_heat(self) -> None:
+        rows = self._cold_heat(9)
         assert hpf.fit_heat_map(rows, 89.5) is None
         assert hpf.fit_heat_map(rows) is not None
 
-    def test_no_climb_at_the_high_speed_keeps_the_heats_step(self) -> None:
-        rows = self._fanned_heat(10)
+    def test_no_climb_in_cold_air_keeps_the_heats_step(self) -> None:
+        rows = self._cold_heat(10)
         warm = rows.loc[rows["air_f"] >= 60.0].reset_index(drop=True)
         got = hpf.fit_heat_map(warm, 60.0)
         assert got is not None
         assert got.fan_high is None
         base = replace(
             default_params().compressor,
-            fan_high_below_air_f=60.0,
-            fan_high_heat_btu_h=180.0,
+            cold_air_heat_below_f=60.0,
+            cold_air_heat_btu_h=180.0,
         )
-        assert hpf.with_planes(base, got, None).fan_high_heat_btu_h == 180.0
+        kept = hpf.with_planes(base, got, None)
+        assert kept.cold_air_heat_btu_h == 180.0
+        assert kept.cold_air_heat_below_f == 60.0
 
-    def test_a_base_without_the_fans_air_takes_the_heaters(self) -> None:
+    def test_a_base_without_either_air_takes_the_heaters(self) -> None:
         base = replace(
             default_params().compressor,
             fan_high_below_air_f=None,
             fan_high_w=0.0,
         )
-        heat = self._fanned_heat(11)
+        assert base.cold_air_heat_below_f is None
+        heat = self._cold_heat(11)
         heat["heat_btu_h"] += 250.0 * (
-            (heat["air_f"] < hpf.FAN_HIGH_BELOW_AIR_F).astype(float)
+            (heat["air_f"] < hpf.COLD_AIR_HEAT_BELOW_F).astype(float)
             - (heat["air_f"] < 60.0)
         )
         power = self._fanned(12)
@@ -788,42 +763,28 @@ class TestTheSlopesSigns:
         assert fit.power.fan_high == pytest.approx(24.0)
         c = hpf.with_heat_pump(replace(default_params(), compressor=base), fit)
         assert c.compressor.fan_high_below_air_f == hpf.FAN_HIGH_BELOW_AIR_F
-        assert c.compressor.fan_high_heat_btu_h == pytest.approx(250.0)
+        assert c.compressor.cold_air_heat_below_f == hpf.COLD_AIR_HEAT_BELOW_F
+        assert c.compressor.cold_air_heat_btu_h == pytest.approx(250.0)
         assert c.compressor.fan_high_w == pytest.approx(24.0)
         assert fit.heat_error == pytest.approx(0.0, abs=1e-6)
 
-    def test_a_step_held_with_no_fan_air_is_not_switched_on(self) -> None:
-        # A step of 33 W the base holds with no fan air, so unused.
-        base = replace(
-            default_params().compressor,
-            fan_high_below_air_f=None,
-            fan_high_w=33.0,
-        )
-        heat = self._fanned_heat(15)
-        heat["heat_btu_h"] += 250.0 * (
-            (heat["air_f"] < hpf.FAN_HIGH_BELOW_AIR_F).astype(float)
-            - (heat["air_f"] < 60.0)
-        )
-        # Every block of the power in cold air: no plane at the low
-        # speed, so one through all of them.
-        power = self._fanned(16)
-        power["power_w"] += 24.0 * (power["air_f"] >= 60.0)
-        power = power.assign(air_f=power["air_f"] - 40.0)
+    def test_the_heat_reads_the_bases_cold_air(self) -> None:
+        base = replace(default_params().compressor, cold_air_heat_below_f=60.0)
+        heat = self._cold_heat(15)
         fit = hpf.fit_heat_pump(
-            hpf.Evidence(heat=heat, power=power, runs=pd.DataFrame()), base
+            hpf.Evidence(heat=heat, power=pd.DataFrame(), runs=pd.DataFrame()),
+            base,
         )
-        assert fit.heat is not None and fit.heat.fan_high is not None
-        assert fit.power is not None and fit.power.fan_high == 0.0
-        c = hpf.with_planes(base, fit.heat, fit.power)
-        assert c.fan_high_below_air_f == hpf.FAN_HIGH_BELOW_AIR_F
-        assert c.fan_high_w == 0.0
-        assert hpf.power_map_error(power, c) == pytest.approx(0.0, abs=1e-6)
+        assert fit.heat is not None
+        assert fit.heat.fan_below_f == 60.0
+        assert fit.heat.fan_high == pytest.approx(250.0)
 
-    def test_a_base_without_the_fans_air_and_no_cold_air_is_as_before(
+    def test_a_base_without_the_cold_air_and_none_recorded_is_plain(
         self,
     ) -> None:
-        base = replace(default_params().compressor, fan_high_below_air_f=None)
-        heat = self._fanned_heat(13)
+        base = default_params().compressor
+        assert base.cold_air_heat_below_f is None
+        heat = self._cold_heat(13)
         warm = heat.loc[heat["air_f"] >= 60.0].reset_index(drop=True)
         fit = hpf.fit_heat_pump(
             hpf.Evidence(heat=warm, power=pd.DataFrame(), runs=pd.DataFrame()),
@@ -832,9 +793,9 @@ class TestTheSlopesSigns:
         assert fit.heat == hpf.fit_heat_map(warm)
         assert fit.heat is not None and fit.heat.fan_high is None
         got = hpf.with_planes(base, fit.heat, None)
-        assert got.fan_high_below_air_f is None
-        # Too few at the low speed to place the plane apart: the plane
-        # runs through every climb, as it did.
+        assert got.cold_air_heat_below_f is None
+        # Too few in warmer air to place the plane apart: the plane
+        # runs through every climb.
         cold = heat.loc[heat["air_f"] < 62.0].reset_index(drop=True)
         assert len(cold) >= hpf.MIN_HEAT_STRETCHES
         fit = hpf.fit_heat_pump(
@@ -843,6 +804,146 @@ class TestTheSlopesSigns:
         )
         assert fit.heat == hpf.fit_heat_map(cold)
         assert fit.heat is not None and fit.heat.fan_high is None
+
+    @staticmethod
+    def _recorded(seed: int) -> pd.DataFrame:
+        # ``_fanned``'s blocks, the fan recorded high under 56 °F of its
+        # run's air and its step 24 W there.
+        rng = np.random.default_rng(seed)
+        air = rng.uniform(45.0, 90.0, 240)
+        water = rng.uniform(70.0, 145.0, 240)
+        high = air < 56.0
+        return pd.DataFrame(
+            {
+                "air_f": air,
+                "run_air_min_f": air,
+                "water_f": water,
+                "fan_recorded_high": high.astype(float),
+                "power_w": 400.0
+                + 1.2 * (air - 65.0)
+                + 2.7 * (water - 120.0)
+                + 24.0 * high,
+            }
+        )
+
+    def test_a_recorded_speed_is_the_blocks_whatever_its_air(self) -> None:
+        rows = self._recorded(21)
+        air = rows["air_f"].to_numpy(dtype=float)
+        assert list(hpf.fan_high(rows, 60.0)) == list(air < 56.0)
+        # A block with none recorded is told by its air.
+        some = rows.assign(
+            fan_recorded_high=rows["fan_recorded_high"].where(air > 70.0)
+        )
+        assert list(hpf.fan_high(some, 60.0)) == list(air < 60.0)
+        # And no fan's air is no high speed.
+        assert not hpf.fan_high(rows, None).any()
+
+    def test_the_fans_air_from_its_recorded_speed(self) -> None:
+        rows = self._recorded(22)
+        air = np.sort(rows["air_f"].to_numpy(dtype=float))
+        got = hpf.fan_air(rows)
+        assert got is not None
+        # Between the warmest block at the high speed and the coldest
+        # at the low.
+        assert air[air < 56.0][-1] - 0.05 <= got <= air[air >= 56.0][0] + 0.05
+        # One block told wrong either way moves it little.
+        odd = rows.copy()
+        odd.loc[
+            int(np.argmax(odd["air_f"].to_numpy())), "fan_recorded_high"
+        ] = 1.0
+        assert hpf.fan_air(odd) == got
+        # None without both speeds, or with none recorded.
+        assert hpf.fan_air(rows.loc[rows["air_f"] >= 56.0]) is None
+        assert hpf.fan_air(rows.loc[rows["air_f"] < 56.0]) is None
+        assert hpf.fan_air(rows.drop(columns="fan_recorded_high")) is None
+        assert hpf.fan_air(rows.drop(columns="run_air_min_f")) is None
+
+    def test_the_power_is_fitted_with_the_recorded_fan(self) -> None:
+        rows = self._recorded(23)
+        # A base that names another air for its fan.
+        base = replace(
+            default_params().compressor,
+            fan_high_below_air_f=59.0,
+            fan_high_w=5.0,
+        )
+        fit = hpf.fit_heat_pump(
+            hpf.Evidence(heat=pd.DataFrame(), power=rows, runs=pd.DataFrame()),
+            base,
+        )
+        assert fit.power is not None and fit.power.fan_recorded
+        assert fit.power.fan_below_f == hpf.fan_air(rows)
+        assert fit.power.fan_high == pytest.approx(24.0)
+        assert fit.power.per_air == pytest.approx(1.2)
+        c = hpf.with_planes(base, None, fit.power)
+        assert c.fan_high_below_air_f == fit.power.fan_below_f
+        assert c.fan_high_w == pytest.approx(24.0)
+        assert fit.power_error == pytest.approx(0.0, abs=1e-6)
+        # By its air alone at the base's 59 °F the step is diluted.
+        blind = hpf.fit_power_map(rows.drop(columns="fan_recorded_high"), 59.0)
+        assert blind is not None and blind.fan_high is not None
+        assert blind.fan_high < 23.0
+
+    @staticmethod
+    def _one_climb(rpm: list[float] | None) -> pd.DataFrame:
+        # An hour's climb in 55 °F air, a row a minute.
+        n = 60
+        frame = pd.DataFrame(
+            {
+                "cycle": 1,
+                "at": pd.date_range("2026-01-01", periods=n, freq="1min"),
+                "minute": np.arange(n, dtype=float),
+                "phase": "climb",
+                "upper_f": 120.0,
+                "lower_f": 118.0,
+                "gap_f": 2.0,
+                "mixed": True,
+                "water": False,
+                "air_f": 55.0,
+                "humidity_pct": 50.0,
+                "power_w": 450.0,
+                "target_f": 140.0,
+                "draw_free": True,
+            }
+        )
+        return frame if rpm is None else frame.assign(fan_rpm=rpm)
+
+    def test_a_block_carries_its_fans_recorded_speed(self) -> None:
+        # To its high speed 25 minutes in.
+        rpm = [550.0] * 25 + [900.0] * 35
+
+        def read(frame: pd.DataFrame) -> tuple[list[int], np.ndarray]:
+            got = hpf.power_blocks(frame)
+            starts = [t.minute for t in pd.DatetimeIndex(got["start"])]
+            high = got["fan_recorded_high"].to_numpy(dtype=float)
+            # In air under any fan's air throughout: told by the
+            # record, and by the air only with none.
+            told = hpf.fan_high(got, 59.0)
+            assert list(told) == [h != 0.0 for h in high]
+            return starts, high
+
+        # The block the speed changed in is left out.
+        starts, high = read(self._one_climb(rpm))
+        assert starts == [0, 10, 30, 40, 50]
+        assert list(high) == [0.0, 0.0, 1.0, 1.0, 1.0]
+        # With none recorded every block is kept, its speed unknown.
+        for frame in (
+            self._one_climb(None),
+            self._one_climb([math.nan] * 60),
+        ):
+            starts, high = read(frame)
+            assert len(starts) == 6
+            assert np.isnan(high).all()
+        # Recorded from part way: a block with a minute unknown is
+        # left out, as one whose speed changed.
+        starts, high = read(self._one_climb([math.nan] * 15 + [900.0] * 45))
+        assert starts == [0, 20, 30, 40, 50]
+        assert np.isnan(high[0])
+        assert list(high[1:]) == [1.0] * 4
+
+    def test_the_frame_carries_the_fans_speed(
+        self, frame: pd.DataFrame
+    ) -> None:
+        assert "fan_rpm" in frame.columns
 
     def test_a_runs_blocks_hold_the_high_speed(self) -> None:
         t = pd.Timestamp("2026-01-01", tz="UTC")

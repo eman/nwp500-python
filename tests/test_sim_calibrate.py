@@ -280,13 +280,26 @@ class TestTheFits:
         assert not got[name].fitted and got[name].why == why
         why = with_fit(None, None)["Power at 65 °F air, 120 °F water (W)"].why
         assert why == "400 metered climb blocks place no plane"
+        # The fan's air is fitted only on its recorded speeds.
+        air = sc.FAN_AIR_TERM
+        got = with_fit(hpf.Plane(410.0, 1.1, 2.7, fan_high=18.2), 60.0)
+        assert not got[air].fitted and got[air].value == "60"
+        assert got[air].why == (
+            "the record does not have the fan at both speeds"
+        )
+        recorded = hpf.Plane(
+            410.0, 1.1, 2.7, fan_high=41.0, fan_below_f=57.2, fan_recorded=True
+        )
+        got = with_fit(recorded, 59.0)
+        assert got[air].fitted and got[air].value == "57.2"
+        assert got[name].value == "41"
 
-    def test_the_heats_fan_step_reports_whether_it_was_fitted(
+    def test_the_cold_airs_step_reports_whether_it_was_fitted(
         self, history: str
     ) -> None:
         done = sc.calibrate(_read(history), ambient=AIR_F)
         base = done.calibration.params
-        name = "Fan's high speed (BTU/h)"
+        name = "Cold air's step (BTU/h)"
 
         def with_fit(heat: hpf.Plane | None) -> dict[str, sc.Term]:
             fit = hpf.HeatPumpFit(
@@ -299,8 +312,7 @@ class TestTheFits:
                 heat_error=None if heat is None else 210.0,
                 power_error=None,
             )
-            c = replace(base.compressor, fan_high_below_air_f=None)
-            params = hpf.with_heat_pump(replace(base, compressor=c), fit)
+            params = hpf.with_heat_pump(base, fit)
             return _terms(
                 replace(
                     done,
@@ -318,7 +330,7 @@ class TestTheFits:
         assert got[name].samples == "40 climbs"
         got = with_fit(hpf.Plane(4400.0, 50.0, -15.0))
         assert not got[name].fitted
-        assert got[name].why == ("no climb under 59 °F, the fan's high speed")
+        assert got[name].why == "no climb in air under 59 °F"
         got = with_fit(None)
         assert not got[name].fitted
         assert got[name].why == got["Heat per °F of air (BTU/h)"].why
@@ -793,10 +805,12 @@ class TestTheFrame:
         self, device_status_dict: dict[str, Any]
     ) -> None:
         status = DeviceStatus.model_validate(
-            device_status_dict | {"compUse": 2, "dhwUse": 2}
+            device_status_dict
+            | {"compUse": 2, "dhwUse": 2, "targetFanRpm": 900}
         )
         frame = sa.history([(T0, status)])
         row = frame.iloc[0]
+        assert row["fan_rpm"] == 900.0
         assert bool(row["compressor_on"]) and bool(row["dhw_in_use"])
         assert frame["compressor_on"].dtype == bool
         assert frame["upper_f"].dtype == float

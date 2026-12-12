@@ -35,25 +35,33 @@ Added
   chain of steps. See "Walk one scenario as many short steps" in
   :doc:`/how-to/simulate-heater`.
 
-- **The fan's high speed adds heat.**
-  ``CompressorParams.fan_high_heat_btu_h`` is added to a walk's heat
-  while its run's fan is at the high speed, as ``fan_high_w`` is to
-  its electricity. A calibration fits the heat's plane on the climbs
-  at the low speed and the step on the rest. On one NWP500-65 the step
-  is about +200 BTU/h, and recoveries in air under 59 °F, forecast 14
-  minutes long without it, come 5 minutes long with it. The default is
-  0: parameters without it walk as before. ``heat_btu_h``, ``cop``
-  and ``evaporator_btu_h`` of ``sim.physics.heat_pump`` take
-  ``fan_high`` as ``power_w`` does.
+- **Cold air adds heat.** In air under
+  ``CompressorParams.cold_air_heat_below_f`` a walk's heat is its
+  plane's plus ``cold_air_heat_btu_h``. A calibration fits the heat's
+  plane on the climbs in air at or over 59 °F and the step on the
+  rest. On one NWP500-65 the step is about +250 BTU/h at either speed
+  of the fan, and recoveries from November on, forecast 14 minutes
+  long without it, come 3 minutes long with it. The defaults are None
+  and 0: parameters without them walk as before.
+- **A calibration reads the fan's recorded speed.** A history frame
+  has ``fan_rpm``: the statuses' target fan rpm, or
+  ``ChangeRows.fan_rpm``, which ``read_heater_history`` fills from
+  ``HeaterEntities.fan_rpm``. Where a record has it, each metered
+  block's fan speed is the recorded one, and the air the fan runs high
+  under is fitted on them (``heat_pump_fit.fan_air``) and set over the
+  parameters' own. On one NWP500-65 that air is 57.2 °F and the step
+  41.6 W, and the power's error on the latest blocks held out fell
+  from 18.3 to 11.3 W RMS. The report has a line for the fan's air.
+  See "Calibrate" in :doc:`/how-to/calibrate-simulator`.
 
 Changed
 -------
 
 - **A calibration finds the fan's high speed without being told its
   air.** From parameters whose ``fan_high_below_air_f`` is None it
-  tries 59 °F, and where the record has climbs under it the result
-  carries that air with the fitted steps. Without such climbs the fit
-  is as before.
+  tries 59 °F, and where the record has metered blocks under it the
+  result carries that air with the fitted step. Without such blocks
+  the fit is as before.
 - **The air's range is read from the samples in the span.** A walk's
   start looked through every air reading of the series for where the
   air leaves the heat pump's range; it now reads those inside its

@@ -1893,6 +1893,8 @@ class HeaterEntities:
     ambient: str | None = None
     #: The DHW setpoint.
     setpoint: str | None = None
+    #: The evaporator fan's speed: its target, or as measured.
+    fan_rpm: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2054,6 +2056,7 @@ async def read_heater_history(
             ("energy_to_setpoint_wh", e.energy_to_setpoint, to_wh),
             ("heater_air_f", e.ambient, to_f),
             ("setpoint_f", e.setpoint, to_f),
+            ("fan_rpm", e.fan_rpm, to_rpm),
         )
         if entity
     }
