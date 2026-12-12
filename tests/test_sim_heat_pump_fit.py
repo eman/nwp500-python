@@ -839,8 +839,50 @@ class TestTheSlopesSigns:
             replace(base, cold_air_heat_below_f=None),
         )
         assert plain.heat == hpf.fit_heat_map(rows)
+        # A step is one mean: fewer climbs place it than a plane.
+        few = cold.iloc[: hpf.MIN_COLD_STEP_STRETCHES]
+        step = hpf.fit_cold_air_step(few, base, 60.0)
+        assert step is not None and step.fan_high == pytest.approx(250.0)
         # Too few in the cold air too: nothing to place.
-        assert hpf.fit_cold_air_step(cold.iloc[:9], base, 60.0) is None
+        assert hpf.fit_cold_air_step(few.iloc[:-1], base, 60.0) is None
+
+    def test_too_few_climbs_for_the_step_keep_the_bases_plane(self) -> None:
+        # Enough climbs for a plane through all, too few in warmer air
+        # for one apart, and too few in the cold air for the step: the
+        # fitted base's heat stays, not a plane through the winter's
+        # few climbs.
+        heat = self._cold_heat(14, 120)
+        cold = heat.loc[heat["air_f"] < 60.0].reset_index(drop=True)
+        warm = heat.loc[heat["air_f"] >= 60.0].reset_index(drop=True)
+        n = hpf.MIN_COLD_STEP_STRETCHES
+        rows = pd.concat(
+            [cold.iloc[: n - 1], warm.iloc[: hpf.MIN_HEAT_STRETCHES - 1]],
+            ignore_index=True,
+        )
+        assert len(rows) >= hpf.MIN_HEAT_STRETCHES
+        assert hpf.fit_heat_map(rows, 60.0) is None
+        assert hpf.fit_heat_map(rows) is not None
+        base = replace(
+            default_params().compressor,
+            heat_btu_h=4500.0,
+            heat_btu_h_per_air_f=50.0,
+            heat_btu_h_per_water_f=-17.0,
+            heat_btu_h_per_air_water_f=0.0,
+        )
+        assert base.cold_air_heat_below_f is None
+        found = hpf.Evidence(
+            heat=rows, power=pd.DataFrame(), runs=pd.DataFrame()
+        )
+        fit = hpf.fit_heat_pump(found, base, base_fitted=True)
+        assert fit.heat is None
+        # One more in the cold air places the step over the base's plane.
+        more = pd.concat([rows, cold.iloc[n - 1 : n]], ignore_index=True)
+        fit = hpf.fit_heat_pump(
+            replace(found, heat=more), base, base_fitted=True
+        )
+        assert fit.heat is not None
+        assert (fit.heat.level, fit.heat.per_air) == (4500.0, 50.0)
+        assert fit.heat.fan_high == pytest.approx(250.0)
 
     def test_a_base_without_the_cold_air_and_none_recorded_is_plain(
         self,

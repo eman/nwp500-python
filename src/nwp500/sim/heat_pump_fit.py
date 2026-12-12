@@ -625,6 +625,13 @@ COLD_AIR_HEAT_BELOW_F = 59.0
 MIN_HEAT_STRETCHES = 10
 MIN_POWER_BLOCKS = 30
 MIN_RUN_ONS = 5
+#: Fewer climbs in the cold air than these and its step over a fitted
+#: base's plane is not placed (``fit_cold_air_step``): the step is one
+#: mean, not a plane's three terms. On one NWP500-65, whose climbs
+#: there scatter about 410 BTU/h around their mean, a step from 5 of
+#: them fell between 107 and 433 BTU/h nine times in ten, about the
+#: 281 of all 15.
+MIN_COLD_STEP_STRETCHES = 5
 #: What a fitted map may claim anywhere the heat pump runs (the
 #: controller's ``hp_air_range_f`` and ``hp_water_range_f``), checked on
 #: a ``CHECK_POINTS`` × ``CHECK_POINTS`` grid: a COP no more than
@@ -874,12 +881,12 @@ def fit_cold_air_step(
     None): ``base``'s plane, and the step on what it leaves of
     ``Evidence.heat``'s stretches in air under ``below_f``, their mean
     by their minutes and at least 0; the span ``base``'s and theirs.
-    None with fewer than ``MIN_HEAT_STRETCHES`` there. A winter's few
-    weeks hold the cold air's climbs and few others."""
-    if len(rows) < MIN_HEAT_STRETCHES:
+    None with fewer than ``MIN_COLD_STEP_STRETCHES`` there. A winter's
+    few weeks hold the cold air's climbs and few others."""
+    if len(rows) < MIN_COLD_STEP_STRETCHES:
         return None
     cold = rows.loc[rows["air_f"].to_numpy(dtype=float) < below_f]
-    if len(cold) < MIN_HEAT_STRETCHES:
+    if len(cold) < MIN_COLD_STEP_STRETCHES:
         return None
     air, water, heat, minutes = _columns(
         cold, "air_f", "water_f", "heat_btu_h", "minutes"
@@ -1211,7 +1218,8 @@ def fit_heat_pump(
     ``base_fitted`` (its heat fitted on this heater, not
     ``HeaterParams.unfitted``) and too few climbs in warmer air to
     place a plane, the base's plane is kept and the cold air's step
-    placed over it (``fit_cold_air_step``)."""
+    placed over it (``fit_cold_air_step``), or with too few there too,
+    no heat is fitted: the base's stays."""
     # The heat's step is the cold air's, under the base's air for it or
     # the heater's own; with no stretch under it, a plane through all.
     # With too few climbs in warmer air to place a plane, a fitted
@@ -1222,7 +1230,7 @@ def fit_heat_pump(
     heat = fit_heat_map(found.heat, below)
     if heat is None and base_fitted:
         heat = fit_cold_air_step(found.heat, base, below)
-    if cold is None and _stepped(heat) is None:
+    elif cold is None and _stepped(heat) is None:
         heat = fit_heat_map(found.heat)
     fan = base.fan_high_below_air_f
     recorded = fan_air(found.power)

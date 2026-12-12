@@ -824,7 +824,17 @@ heater (not in ``HeaterParams.unfitted``), such a record keeps their
 plane and places the step over it on the cold air's climbs
 (``heat_pump_fit.fit_cold_air_step``): 300 BTU/hr on those 28 days. The
 28 recoveries came 3.1 minutes long from November on with it and 0.2
-before it, against 14.2 and 0.3 with the parameters before.
+before it, against 14.2 and 0.3 with the parameters before. The step
+is one mean, so fewer climbs place it than a plane: 5 in the cold air
+(``heat_pump_fit.MIN_COLD_STEP_STRETCHES``). Those climbs scatter about
+410 BTU/hr around their mean; a step from 5 of the 15 fell between 107
+and 433 BTU/hr nine times in ten. With fewer than 5 the parameters'
+heat stands. On the 28 days to each of 2026-11-28 to 2026-12-12, every
+other day, the latest 2 or 3 climbs held out, the step came 283 to 307
+BTU/hr and was kept each time; with 10 needed for it, the five windows
+to 2026-12-06 refit a plane through the winter's climbs alone, which
+claimed a COP over the share, and the one to 2026-12-08 kept such a
+plane, 86 BTU/hr per degF of air against the parameters' 55.
 
 The fan's speed is in the record, and a calibration reads it
 (measured 2026-12-11). The heater reports its fan's target, 550 or 900
