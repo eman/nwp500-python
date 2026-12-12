@@ -270,7 +270,7 @@ class TestTheFits:
         # The held out are all in the cold air, and the rest still
         # enough there to place the step.
         assert len(held.heat) > 0
-        assert (held.heat["air_f"] < 59.0).all()
+        assert bool(np.all(held.heat["air_f"].to_numpy(dtype=float) < 59.0))
         assert refit.heat is not None
         assert refit.heat.fan_high == pytest.approx(250.0)
         j = next(j for j in judged if j.group == "heat_map")
