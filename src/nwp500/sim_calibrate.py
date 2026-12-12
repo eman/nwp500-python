@@ -641,7 +641,12 @@ def _keep_better_heat_pump(
         params.controller.hp_air_range_f,
         params.controller.hp_water_range_f,
     )
-    refit = hpf.fit_heat_pump(hpf.Evidence(heat, power, runs), base, *envelope)
+    refit = hpf.fit_heat_pump(
+        hpf.Evidence(heat, power, runs),
+        base,
+        *envelope,
+        base_fitted=not open_heat,
+    )
     # What each plane claims with the other it would be applied with.
     found_claims: dict[str, tuple[str, ...]] = {}
 

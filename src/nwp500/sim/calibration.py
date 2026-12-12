@@ -581,6 +581,7 @@ def calibrate(
         base.compressor,
         base.controller.hp_air_range_f,
         base.controller.hp_water_range_f,
+        base_fitted="compressor" not in base.unfitted,
     )
     params = hpf.with_heat_pump(base, hp_fit)
     unfitted = [t for t in base.unfitted if t not in ("compressor", "power")]

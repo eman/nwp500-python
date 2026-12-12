@@ -228,6 +228,69 @@ class TestTheFits:
         assert "place no plane" in j.why
         assert "the fan's low speed (none of its run under 88 °F)" in j.why
 
+    def test_a_winters_climbs_step_the_bases_plane(self) -> None:
+        # A winter's few weeks: 40 climbs in air under 59 °F and 3 in
+        # warmer air, the earliest; 250 BTU/h over the base's plane in
+        # the cold air.
+        rng = np.random.default_rng(9)
+        air = np.concatenate(
+            [rng.uniform(60.0, 64.0, 3), rng.uniform(45.0, 58.5, 40)]
+        )
+        water = rng.uniform(114.0, 144.0, len(air))
+        heat = pd.DataFrame(
+            {
+                "air_f": air,
+                "water_f": water,
+                "heat_btu_h": 4500.0
+                + 50.0 * (air - 65.0)
+                - 17.0 * (water - 120.0)
+                + 250.0 * (air < 59.0),
+                "minutes": rng.uniform(20.0, 60.0, len(air)),
+            }
+        )
+        found = hpf.Evidence(
+            heat=heat, power=pd.DataFrame(), runs=pd.DataFrame()
+        )
+        p = sim.default_params()
+        p = replace(
+            p,
+            compressor=replace(
+                p.compressor,
+                heat_btu_h=4500.0,
+                heat_btu_h_per_air_f=50.0,
+                heat_btu_h_per_water_f=-17.0,
+                heat_btu_h_per_air_water_f=0.0,
+                heat_domain_air_f=(61.0, 89.0),
+                heat_domain_water_f=(114.0, 141.0),
+            ),
+        )
+        assert "compressor" not in p.unfitted
+        judged: list[sc.Judged] = []
+        got, refit, held = sc._keep_better_heat_pump(found, p, set(), judged)
+        # The held out are all in the cold air, and the rest still
+        # enough there to place the step.
+        assert len(held.heat) > 0
+        assert bool(np.all(held.heat["air_f"].to_numpy(dtype=float) < 59.0))
+        assert refit.heat is not None
+        assert refit.heat.fan_high == pytest.approx(250.0)
+        j = next(j for j in judged if j.group == "heat_map")
+        assert j.kept == "refit"
+        c = got.compressor
+        assert (
+            c.heat_btu_h,
+            c.heat_btu_h_per_air_f,
+            c.heat_btu_h_per_water_f,
+        ) == (4500.0, 50.0, -17.0)
+        assert c.cold_air_heat_below_f == hpf.COLD_AIR_HEAT_BELOW_F
+        assert c.cold_air_heat_btu_h == pytest.approx(250.0)
+        # A base whose heat was not fitted on the heater: a plane
+        # through every climb, no step.
+        unfitted = {"compressor"}
+        got, refit, _ = sc._keep_better_heat_pump(found, p, unfitted, [])
+        assert refit.heat is not None and refit.heat.fan_high is None
+        assert got.compressor.cold_air_heat_below_f is None
+        assert got.compressor.heat_btu_h_per_air_f != pytest.approx(50.0)
+
     def test_the_fans_step_reports_whether_it_was_fitted(
         self, history: str
     ) -> None:

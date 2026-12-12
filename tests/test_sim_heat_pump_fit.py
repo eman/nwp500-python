@@ -797,6 +797,51 @@ class TestTheSlopesSigns:
         assert fit.heat.fan_below_f == 60.0
         assert fit.heat.fan_high == pytest.approx(250.0)
 
+    def test_a_winters_climbs_step_the_bases_plane(self) -> None:
+        # Cold air's climbs and too few others to place a plane: the
+        # base's plane stays and they place the step over it.
+        heat = self._cold_heat(14, 120)
+        cold = heat.loc[heat["air_f"] < 60.0].reset_index(drop=True)
+        warm = heat.loc[heat["air_f"] >= 60.0].iloc[:3]
+        rows = pd.concat([cold, warm], ignore_index=True)
+        assert len(cold) >= hpf.MIN_HEAT_STRETCHES
+        assert hpf.fit_heat_map(rows, 60.0) is None
+        base = replace(
+            default_params().compressor,
+            heat_btu_h=4500.0,
+            heat_btu_h_per_air_f=50.0,
+            heat_btu_h_per_water_f=-17.0,
+            heat_btu_h_per_air_water_f=0.0,
+            heat_domain_air_f=(61.0, 89.0),
+            heat_domain_water_f=(114.0, 141.0),
+            cold_air_heat_below_f=60.0,
+        )
+        fit = hpf.fit_heat_pump(
+            hpf.Evidence(heat=rows, power=pd.DataFrame(), runs=pd.DataFrame()),
+            base,
+            base_fitted=True,
+        )
+        got = fit.heat
+        assert got is not None
+        assert (got.level, got.per_air, got.per_water) == (4500.0, 50.0, -17.0)
+        assert got.fan_high == pytest.approx(250.0)
+        assert got.fan_below_f == 60.0
+        # The span reaches the cold air's climbs.
+        assert got.air_f is not None and got.air_f[0] < 50.0
+        assert got.air_f[1] == 89.0
+        c = hpf.with_planes(base, got, None)
+        assert c.cold_air_heat_btu_h == pytest.approx(250.0)
+        assert fit.heat_error == pytest.approx(0.0, abs=1e-6)
+        # A base not fitted on the heater is no plane to step: the
+        # plane runs through every climb.
+        plain = hpf.fit_heat_pump(
+            hpf.Evidence(heat=rows, power=pd.DataFrame(), runs=pd.DataFrame()),
+            replace(base, cold_air_heat_below_f=None),
+        )
+        assert plain.heat == hpf.fit_heat_map(rows)
+        # Too few in the cold air too: nothing to place.
+        assert hpf.fit_cold_air_step(cold.iloc[:9], base, 60.0) is None
+
     def test_a_base_without_the_cold_air_and_none_recorded_is_plain(
         self,
     ) -> None:
