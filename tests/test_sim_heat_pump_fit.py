@@ -792,6 +792,33 @@ class TestTheSlopesSigns:
         assert c.compressor.fan_high_w == pytest.approx(24.0)
         assert fit.heat_error == pytest.approx(0.0, abs=1e-6)
 
+    def test_a_step_held_with_no_fan_air_is_not_switched_on(self) -> None:
+        # A step of 33 W the base holds with no fan air, so unused.
+        base = replace(
+            default_params().compressor,
+            fan_high_below_air_f=None,
+            fan_high_w=33.0,
+        )
+        heat = self._fanned_heat(15)
+        heat["heat_btu_h"] += 250.0 * (
+            (heat["air_f"] < hpf.FAN_HIGH_BELOW_AIR_F).astype(float)
+            - (heat["air_f"] < 60.0)
+        )
+        # Every block of the power in cold air: no plane at the low
+        # speed, so one through all of them.
+        power = self._fanned(16)
+        power["power_w"] += 24.0 * (power["air_f"] >= 60.0)
+        power = power.assign(air_f=power["air_f"] - 40.0)
+        fit = hpf.fit_heat_pump(
+            hpf.Evidence(heat=heat, power=power, runs=pd.DataFrame()), base
+        )
+        assert fit.heat is not None and fit.heat.fan_high is not None
+        assert fit.power is not None and fit.power.fan_high == 0.0
+        c = hpf.with_planes(base, fit.heat, fit.power)
+        assert c.fan_high_below_air_f == hpf.FAN_HIGH_BELOW_AIR_F
+        assert c.fan_high_w == 0.0
+        assert hpf.power_map_error(power, c) == pytest.approx(0.0, abs=1e-6)
+
     def test_a_base_without_the_fans_air_and_no_cold_air_is_as_before(
         self,
     ) -> None:

@@ -162,10 +162,12 @@ class TankRecord:
         """The part of the record ``replay`` reads for ``at``, which
         replays there as the whole does: from ``span`` before it, on
         the clock's grid, to it, reaching back to the start of a
-        circulation run under way then and of an element run whose
-        lagged heat is, with the compressor's and the circulation's run
-        before those (their time off sets the next one's hold and
-        cooled return). Small enough to hand to another process."""
+        circulation or compressor run under way then (its fan holds
+        the speed the air since its start set) and of an element run
+        whose lagged heat is, with the compressor's and the
+        circulation's run before those (their time off sets the next
+        one's hold and cooled return). Small enough to hand to another
+        process."""
         step = ASSIMILATE_EVERY // MINUTE
         i = max(0, self.minute(at - span))
         i -= (i - self.minute(datetime(1970, 1, 1, tzinfo=UTC))) % step
@@ -177,6 +179,7 @@ class TankRecord:
             (self.element, reach),
             (self.lower_element, reach),
             (self.circulating, i),
+            (self.compressor, i),
         ):
             for k in _overlapping(of, frm, j):
                 first = min(first, of[k][0])
@@ -364,7 +367,7 @@ def _compressor(
     on_at = record.instant(a)
     fan = params.compressor.fan_high_below_air_f
     under = (
-        np.flatnonzero(record.air_f[a:b] < fan)
+        np.flatnonzero(record.air_f[max(0, a) : b] < fan)
         if fan is not None
         else np.empty(0, dtype=int)
     )
@@ -373,7 +376,9 @@ def _compressor(
         on_at=on_at,
         heats_at=on_at + timedelta(minutes=hold),
         off_at=record.instant(b),
-        fan_high_at=record.instant(a + int(under[0])) if len(under) else None,
+        fan_high_at=record.instant(max(0, a) + int(under[0]))
+        if len(under)
+        else None,
         fan_held=True,
     )
 

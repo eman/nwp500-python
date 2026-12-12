@@ -1093,6 +1093,16 @@ def _stepped(plane: Plane | None) -> Plane | None:
     return plane if plane is not None and plane.fan_high is not None else None
 
 
+def _unstepped(plane: Plane | None, other: Plane | None) -> Plane | None:
+    """``plane``, fitted through both speeds, to go with the ``other``
+    map's plane: where that one brings a fan's air, a step of 0 under
+    it, for a step the parameters held with no fan air is not this
+    plane's."""
+    if plane is None or other is None or other.fan_high is None:
+        return plane
+    return replace(plane, fan_high=0.0, fan_below_f=other.fan_below_f)
+
+
 def fit_heat_pump(
     found: Evidence,
     base: CompressorParams,
@@ -1110,9 +1120,9 @@ def fit_heat_pump(
         heat = _stepped(fit_heat_map(found.heat, FAN_HIGH_BELOW_AIR_F))
         power = _stepped(fit_power_map(found.power, FAN_HIGH_BELOW_AIR_F))
         if heat is None:
-            heat = fit_heat_map(found.heat)
+            heat = _unstepped(fit_heat_map(found.heat), power)
         if power is None:
-            power = fit_power_map(found.power)
+            power = _unstepped(fit_power_map(found.power), heat)
     else:
         heat = fit_heat_map(found.heat, fan)
         power = fit_power_map(found.power, fan)
