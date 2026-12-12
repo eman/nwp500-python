@@ -762,20 +762,26 @@ def run_flows(
     flow: Sequence[tuple[datetime, float]],
     *,
     window: timedelta | None = RECENT_FLOW_WINDOW,
+    until: datetime | None = None,
 ) -> list[tuple[datetime, datetime, float]]:
     """Each of the circulation's ``runs`` with the flow read through
     it, gal/min: the median of its readings from ``start`` to ``end``
     over 0, the first left out (it may be read before the flow
     settled). A run with none left is left out, and so is one
-    that started more than ``window`` before the last run's end (None:
-    every run): the flow is a setting that moves in steps."""
+    that started more than ``window`` before ``until`` (the last run's
+    end where not given; None: every run) or ends after it: the flow is
+    a setting that moves in steps."""
     rows = sorted(flow)
     times = [t for t, _ in rows]
     out: list[tuple[datetime, datetime, float]] = []
     ordered = sorted(runs)
-    if window is not None and ordered:
-        last = max(b for _, b in ordered)
-        ordered = [(a, b) for a, b in ordered if a >= last - window]
+    if ordered:
+        last = max(b for _, b in ordered) if until is None else until
+        ordered = [
+            (a, b)
+            for a, b in ordered
+            if b <= last and (window is None or a >= last - window)
+        ]
     for a, b in ordered:
         lo = bisect.bisect_left(times, a)
         hi = bisect.bisect_right(times, b)
@@ -790,16 +796,19 @@ def measure_circulation_flow(
     flow: Sequence[tuple[datetime, float]],
     *,
     window: timedelta | None = RECENT_FLOW_WINDOW,
+    until: datetime | None = None,
     min_runs: int = MIN_RUNS_FOR_FLOW,
 ) -> CirculationFlow | None:
     """The flow a circulation run is priced at
     (``CirculationParams.flow_gpm``), from the circulation's own readings
-    (``flow``, gal/min) over its ``runs`` in the ``window`` before the
-    last one's end: the median of each run's flow (``run_flows``). None
+    (``flow``, gal/min) over its ``runs`` in the ``window`` before
+    ``until`` (the last one's end where not given): the median of each
+    run's flow (``run_flows``). None
     with fewer than ``min_runs`` runs read. ``recent_flow_gpm`` does the
     same on runs measured with their return line."""
     return circulation_flow_of(
-        run_flows(runs, flow, window=window), min_runs=min_runs
+        run_flows(runs, flow, window=window, until=until),
+        min_runs=min_runs,
     )
 
 

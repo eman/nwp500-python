@@ -307,6 +307,23 @@ class TestTheFits:
         assert got.measured.flow_gpm == pytest.approx(1.0)
         c = got.params.circulation
         assert c is not None and c.flow_gpm == 1.4
+        # Only runs within the history: the latest 4 after its end are
+        # not measured, and a span met by the pump's outage is no run.
+        runs, readings = self._pump([1.0] * 16 + [1.4] * 4)
+        end = runs[15][1]
+        down = (runs[0][0], runs[0][1])
+        record = RecordInputs(
+            None,
+            None,
+            [],
+            runs,
+            circulation_flow=readings,
+            circulation_outages=(down,),
+        )
+        got = sc._circulation_flow(base, record, False, (T0, end))
+        assert got.measured is not None
+        assert got.measured.n_runs == 15
+        assert got.measured.flow_gpm == pytest.approx(1.0)
         # No circulation: judged, the base kept.
         got = sc._circulation_flow(sim.default_params(), record, True)
         assert got.judged is not None and got.judged.kept == "base"

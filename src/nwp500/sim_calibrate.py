@@ -324,15 +324,19 @@ class _Flow:
 
 
 def _circulation_flow(
-    base: HeaterParams, record: RecordInputs | None, keep_better: bool
+    base: HeaterParams,
+    record: RecordInputs | None,
+    keep_better: bool,
+    span: tuple[datetime, datetime] | None = None,
 ) -> _Flow:
-    """``base`` with its circulation's flow measured on the record's
-    runs (``RecordInputs.circulating``) of its last 14 days
-    (``sim.calibration.RECENT_FLOW_WINDOW``) from the pump's own
-    readings (``RecordInputs.circulation_flow``); with ``keep_better``,
-    on all but the latest of those runs, and kept only where it scores
-    better on them (``_flow_error``). Without the readings, the base's
-    stands."""
+    """``base`` with its circulation's flow measured from the pump's
+    own readings (``RecordInputs.circulation_flow``) on the record's
+    runs (``RecordInputs.circulating``) within the history's ``span``
+    and its last 14 days (``sim.calibration.RECENT_FLOW_WINDOW``), none
+    meeting the pump's outages (``RecordInputs.circulation_outages``);
+    with ``keep_better``, on all but the latest of those runs, and kept
+    only where it scores better on them (``_flow_error``). Without the
+    readings, the base's stands."""
     c = base.circulation
     if c is None:
         why = "no circulation in the parameters"
@@ -348,8 +352,17 @@ def _circulation_flow(
         )
         return _Flow(base, None, 0, why, judged if keep_better else None)
     what = "circulation runs with their flow read"
+    down = record.circulation_outages
+    runs = [
+        (a, b)
+        for a, b in record.circulating or []
+        if (span is None or span[0] <= a)
+        and not any(a <= y and x <= b for x, y in down)
+    ]
     read = cal.run_flows(
-        record.circulating or [], record.circulation_flow or []
+        runs,
+        record.circulation_flow or [],
+        until=None if span is None else span[1],
     )
     n = len(read)
     k = _split(n) if keep_better else 0
@@ -1195,7 +1208,13 @@ def _fit(
     prepared (``_prepare``), the tank's on its last ``tank_weeks``. The
     circulation's flow is measured first, the tank's replay of its runs
     priced at it (``_circulation_flow``)."""
-    flow = _circulation_flow(base, record, keep_better)
+    index = cast("pd.DatetimeIndex", frame.index)
+    flow = _circulation_flow(
+        base,
+        record,
+        keep_better,
+        (cast(datetime, index[0]), cast(datetime, index[-1])),
+    )
     base = flow.params
     ready = _prepare(frame, notes, air, ambient, humidity, record, gaps)
     frame, how, recovery_air = ready.frame, ready.air, ready.recovery_air

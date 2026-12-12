@@ -1722,6 +1722,10 @@ class RecordInputs:
     #: calibration measures the flow a run is priced at on
     #: (``sim.calibration.measure_circulation_flow``).
     circulation_flow: list[Reading] | None = None
+    #: The spans the pump's speed was unavailable, which ``circulating``
+    #: counts as busy: no run of its own, so no flow is measured on a
+    #: span that meets one.
+    circulation_outages: tuple[Span, ...] = ()
 
 
 async def record_inputs(
@@ -1829,6 +1833,7 @@ async def record_inputs(
             drawing = sa.join_spans(on, dark)
             outage("demand", dark)
     circulating = None
+    pump_down: list[Span] = []
     pump_id = e.circulation_speed
     if pump_id and pump_id in units:
         try:
@@ -1843,6 +1848,7 @@ async def record_inputs(
                 circulating = (
                     None if runs is None else sa.join_spans(runs, down)
                 )
+                pump_down = list(down)
                 outage("circulation", down)
         except ValueError as err:
             notes.append(f"circulation: {err}")
@@ -1885,6 +1891,7 @@ async def record_inputs(
         air_outages=air_down,
         humidity_outages=rh_down,
         circulation_flow=pump_flow,
+        circulation_outages=tuple(pump_down),
     )
 
 

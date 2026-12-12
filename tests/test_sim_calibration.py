@@ -532,6 +532,14 @@ class TestTheCirculationFlow:
             [*old, *runs2], [*old_readings, *readings2], window=None
         )
         assert len(every) == 12
+        # The 14 days back from a given end, and no run past it: the
+        # last of the late runs ends after it.
+        got = cal.measure_circulation_flow(
+            [*old, *runs2],
+            [*old_readings, *readings2],
+            until=runs2[-1][0],
+        )
+        assert got is not None and got.n_runs == 5
         # Too few runs: none.
         assert cal.measure_circulation_flow(runs[:4], readings) is None
         assert (

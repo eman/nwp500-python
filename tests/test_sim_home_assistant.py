@@ -730,6 +730,7 @@ class TestTheRecord:
             NOW,
         )
         assert got.circulation_flow is None
+        assert got.circulation_outages == ()
 
     async def test_coverage_and_missing_parts_are_noted(self) -> None:
         late = NOW - timedelta(hours=10)
@@ -1016,6 +1017,8 @@ class TestTheSecondReviewLive:
         )
         assert got.drawing == [gap]
         assert got.circulating == [gap]
+        # Kept apart too: busy, but no run to measure the flow on.
+        assert got.circulation_outages == (gap,)
         assert sum("counted as busy" in n for n in got.notes) == 2
 
     async def test_a_null_forecast_falls_back(self) -> None:
