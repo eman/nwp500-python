@@ -209,6 +209,15 @@ fitted or kept the base's value, and why:
    * - Run-on overshoot
      - The lower probe past the target at the stop: the median of 5
        draw-free runs or more.
+   * - Circulation's flow (gal/min)
+     - The flow a circulation run is priced at
+       (``CirculationParams.flow_gpm``), from the pump's own flow
+       readings: each run's median reading, its first left out, and
+       the median of the runs of the record's last 14 days; it needs 5.
+       It is fitted only from Python, with the record's
+       ``circulation_flow`` (below), and only where your parameters
+       have a circulation. The note gives the runs and the days they
+       span.
 
 ``Unfitted`` lists every term that kept the base's value. The answers
 those terms reach say so in their ``reasons`` (for example
@@ -488,7 +497,10 @@ Assistant integration, can calibrate the same way:
 2. Read the air beside the heater and its humidity over the same span
    with ``sim_home_assistant.record_inputs(client, entities, start,
    end)``, and pass the result as ``record=``. It also brings the
-   household's draws and the circulation's runs. The client can be any
+   household's draws and the circulation's runs, and with
+   ``Entities.circulation_flow`` the pump's own flow, on which the
+   circulation's flow is measured (``flow_gpm``; the pump's speed
+   setting moves it, so a calibration keeps it current). The client can be any
    ``sim_home_assistant.HistoryClient``: an object with
    ``HomeAssistantClient``'s ``state`` and ``read_history``, such as one
    that reads Home Assistant in process. The recorder's retention limits

@@ -228,6 +228,107 @@ class TestTheFits:
         assert "place no plane" in j.why
         assert "the fan's low speed (none of its run under 88 °F)" in j.why
 
+    @staticmethod
+    def _pump(
+        flows: list[float],
+    ) -> tuple[list[tuple[datetime, datetime]], list[tuple[datetime, float]]]:
+        # A run an hour from T0, five minutes long, its first reading
+        # left out of its flow.
+        runs, readings = [], []
+        for i, f in enumerate(flows):
+            a = T0 + timedelta(hours=i, minutes=30)
+            runs.append((a, a + timedelta(minutes=5)))
+            readings += [(a, 0.4)]
+            readings += [(a + timedelta(minutes=m), f) for m in (1, 2, 3, 4)]
+        return runs, readings
+
+    @staticmethod
+    def _circulating(flow_gpm: float = 1.4) -> Any:
+        from nwp500.sim.params import CirculationParams
+
+        p = sim.default_params()
+        return replace(
+            p,
+            circulation=CirculationParams(displaced_gal=1.0, flow_gpm=flow_gpm),
+        )
+
+    def test_the_circulations_flow_is_measured(self, history: str) -> None:
+        from nwp500.sim_home_assistant import RecordInputs
+
+        runs, readings = self._pump([1.0] * 20)
+        base = self._circulating()
+        record = RecordInputs(
+            [(T0, AIR_F)], None, [], runs, circulation_flow=readings
+        )
+        done = sc.calibrate(_read(history), params=base, record=record)
+        c = done.calibration.params.circulation
+        assert c is not None and c.flow_gpm == pytest.approx(1.0)
+        assert done.flow is not None and done.flow.n_runs == 20
+        term = _terms(done)["Circulation's flow (gal/min)"]
+        assert term.fitted and term.value == "1"
+        assert term.samples == "20 runs"
+        assert "median of 20 runs' own, 2026-01-05 to 2026-01-05" in term.note
+        # Without the pump's readings, the base's flow is carried.
+        plain = RecordInputs([(T0, AIR_F)], None, [], runs)
+        done = sc.calibrate(_read(history), params=base, record=plain)
+        c = done.calibration.params.circulation
+        assert c is not None and c.flow_gpm == 1.4
+        term = _terms(done)["Circulation's flow (gal/min)"]
+        assert not term.fitted and term.value == "1.4"
+        assert term.why == "no circulation runs with the pump's flow given"
+        # Too few runs read: the base's, and why.
+        few = RecordInputs(
+            [(T0, AIR_F)], None, [], runs[:4], circulation_flow=readings
+        )
+        done = sc.calibrate(_read(history), params=base, record=few)
+        term = _terms(done)["Circulation's flow (gal/min)"]
+        assert not term.fitted
+        assert term.why == "4 circulation runs with their flow read; 5 needed"
+
+    def test_a_measured_flow_is_kept_where_it_scores_better(self) -> None:
+        from nwp500.sim_home_assistant import RecordInputs
+
+        base = self._circulating(1.4)
+        # The pump at 1.0 throughout: the refit wins on the latest runs.
+        runs, readings = self._pump([1.0] * 20)
+        record = RecordInputs(None, None, [], runs, circulation_flow=readings)
+        got = sc._circulation_flow(base, record, keep_better=True)
+        assert got.judged is not None and got.judged.kept == "refit"
+        assert got.judged.n_held == len(got.held) == 4
+        c = got.params.circulation
+        assert c is not None and c.flow_gpm == pytest.approx(1.0)
+        # Set back to the base's flow for the latest runs: the base is
+        # kept, though the measure on the rest says otherwise.
+        runs, readings = self._pump([1.0] * 16 + [1.4] * 4)
+        record = RecordInputs(None, None, [], runs, circulation_flow=readings)
+        got = sc._circulation_flow(base, record, keep_better=True)
+        assert got.judged is not None and got.judged.kept == "base"
+        assert got.measured is not None
+        assert got.measured.flow_gpm == pytest.approx(1.0)
+        c = got.params.circulation
+        assert c is not None and c.flow_gpm == 1.4
+        # Only runs within the history: the latest 4 after its end are
+        # not measured, and a span met by the pump's outage is no run.
+        runs, readings = self._pump([1.0] * 16 + [1.4] * 4)
+        end = runs[15][1]
+        down = (runs[0][0], runs[0][1])
+        record = RecordInputs(
+            None,
+            None,
+            [],
+            runs,
+            circulation_flow=readings,
+            circulation_outages=(down,),
+        )
+        got = sc._circulation_flow(base, record, False, (T0, end))
+        assert got.measured is not None
+        assert got.measured.n_runs == 15
+        assert got.measured.flow_gpm == pytest.approx(1.0)
+        # No circulation: judged, the base kept.
+        got = sc._circulation_flow(sim.default_params(), record, True)
+        assert got.judged is not None and got.judged.kept == "base"
+        assert got.why == "no circulation in the parameters"
+
     def test_a_winters_climbs_step_the_bases_plane(self) -> None:
         # A winter's few weeks: 40 climbs in air under 59 °F and 3 in
         # warmer air, the earliest; 250 BTU/h over the base's plane in

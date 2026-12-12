@@ -5,6 +5,27 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **A calibration measures the circulation's flow.** Given the pump's
+  own flow readings (``RecordInputs.circulation_flow``, which
+  ``record_inputs`` reads from ``Entities.circulation_flow``), a
+  calibration measures ``CirculationParams.flow_gpm`` on the record's
+  runs before it fits the tank: each run's median reading, its first
+  left out, and the median of the last 14 days' runs
+  (``calibration.measure_circulation_flow``, at least 5). With
+  ``keep_better`` it is judged on the latest runs like the other groups
+  (``circulation_flow``), and the report has a line for it giving the
+  runs and the days they span (``Calibrated.flow``). Without the
+  readings the parameters' flow stands. Only runs within the history
+  are measured, the 14 days back from its end, and none that meets an
+  outage of the pump's speed (``RecordInputs.circulation_outages``). On
+  one installation the pump read 1.00 gal/min over the last 14 days'
+  29 runs against the document's 1.397; a keep-better calibration took
+  1.10, measured on the 23 before the latest 6, which it read 0.10 off
+  against the document's 0.40.
+
 Fixed
 -----
 

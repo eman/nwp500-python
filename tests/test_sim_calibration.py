@@ -485,3 +485,64 @@ class TestTheLeadByInterval:
         ][-1]
         h.loc[before, "dhw_in_use"] = True
         assert cal.recoveries(h, air="heater_air_f")["draw_free"].item()
+
+
+class TestTheCirculationFlow:
+    @staticmethod
+    def _runs(
+        flows: list[float], start: datetime = datetime(2026, 1, 5, tzinfo=UTC)
+    ) -> tuple[list[tuple[datetime, datetime]], list[tuple[datetime, float]]]:
+        # A run an hour, five minutes long, read each minute: its first
+        # reading low (the pump still reaching its speed) and a 0 among
+        # the rest.
+        runs, readings = [], []
+        for i, f in enumerate(flows):
+            a = start + timedelta(hours=i)
+            runs.append((a, a + timedelta(minutes=5)))
+            readings += [(a, 0.3), (a + timedelta(minutes=1), 0.0)]
+            readings += [(a + timedelta(minutes=m), f) for m in (2, 3, 4)]
+        return runs, readings
+
+    def test_each_run_reads_its_settled_flow(self) -> None:
+        runs, readings = self._runs([1.0, 1.2])
+        got = cal.run_flows(runs, readings)
+        assert [f for _, _, f in got] == [1.0, 1.2]
+        # A run with only its first reading is left out.
+        a = runs[-1][1] + timedelta(hours=1)
+        alone = [*runs, (a, a + timedelta(minutes=5))]
+        assert len(cal.run_flows(alone, [*readings, (a, 1.5)])) == 2
+
+    def test_the_flow_is_the_runs_median(self) -> None:
+        runs, readings = self._runs([1.0, 1.0, 1.4, 1.0, 0.98, 1.02])
+        got = cal.measure_circulation_flow(runs, readings)
+        assert got is not None
+        assert got.flow_gpm == pytest.approx(1.0)
+        assert got.n_runs == 6
+        assert (got.start, got.end) == (runs[0][0], runs[-1][1])
+        # Only the last 14 days' runs, the flow a setting that moves.
+        old, old_readings = self._runs([2.0] * 6)
+        late = old[-1][1] + cal.RECENT_FLOW_WINDOW + timedelta(hours=1)
+        runs2, readings2 = self._runs([1.0] * 6, start=late)
+        got = cal.measure_circulation_flow(
+            [*old, *runs2], [*old_readings, *readings2]
+        )
+        assert got is not None and got.flow_gpm == pytest.approx(1.0)
+        assert got.n_runs == 6
+        every = cal.run_flows(
+            [*old, *runs2], [*old_readings, *readings2], window=None
+        )
+        assert len(every) == 12
+        # The 14 days back from a given end, and no run past it: the
+        # last of the late runs ends after it.
+        got = cal.measure_circulation_flow(
+            [*old, *runs2],
+            [*old_readings, *readings2],
+            until=runs2[-1][0],
+        )
+        assert got is not None and got.n_runs == 5
+        # Too few runs: none.
+        assert cal.measure_circulation_flow(runs[:4], readings) is None
+        assert (
+            cal.measure_circulation_flow(runs[:4], readings, min_runs=4)
+            is not None
+        )

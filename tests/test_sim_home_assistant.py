@@ -707,6 +707,31 @@ class TestTheRecord:
         assert drawn[1] - drawn[0] == timedelta(minutes=15)
         assert got.notes == ()
 
+    async def test_the_pumps_flow(self) -> None:
+        series = {
+            "sensor.pump_flow": [(self.START, 3.785411784), (NOW, 0.0)],
+        }
+        states = {"sensor.pump_flow": _s("sensor.pump_flow", 0.0, "L/min")}
+        got = await ha.record_inputs(
+            FakeClient(states, series),
+            ha.Entities(circulation_flow="sensor.pump_flow"),
+            self.START,
+            NOW,
+        )
+        assert got.circulation_flow == [
+            (self.START, pytest.approx(1.0)),
+            (NOW, 0.0),
+        ]
+        # Not given: none.
+        got = await ha.record_inputs(
+            FakeClient(UNITS, {"sensor.pump": [(self.START, 0.0)]}),
+            ha.Entities(circulation_speed="sensor.pump"),
+            self.START,
+            NOW,
+        )
+        assert got.circulation_flow is None
+        assert got.circulation_outages == ()
+
     async def test_coverage_and_missing_parts_are_noted(self) -> None:
         late = NOW - timedelta(hours=10)
         got = await ha.record_inputs(
@@ -992,6 +1017,8 @@ class TestTheSecondReviewLive:
         )
         assert got.drawing == [gap]
         assert got.circulating == [gap]
+        # Kept apart too: busy, but no run to measure the flow on.
+        assert got.circulation_outages == (gap,)
         assert sum("counted as busy" in n for n in got.notes) == 2
 
     async def test_a_null_forecast_falls_back(self) -> None:
