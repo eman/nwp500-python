@@ -8,6 +8,18 @@ Unreleased
 Fixed
 -----
 
+- **A winter's calibration places the cold air's step.** A
+  calibration on a few winter weeks has the cold air's climbs and too
+  few others to place a heat plane apart from the step. Where the
+  parameters' heat was fitted on the heater, the calibration now keeps
+  their plane and places the step over it on the cold air's climbs
+  (``heat_pump_fit.fit_cold_air_step``) rather than fitting one plane
+  through all of them, which a calibration refused on one NWP500-65's
+  latest 28 days for a COP over Carnot's share in cold air on cold
+  water. On those 28 days the step is 300 BTU/h, and its recovery
+  forecasts from November on came 3.1 minutes long against 14.2.
+  ``heat_pump_fit.fit_heat_pump`` takes ``base_fitted``.
+
 - **A calibration judges the fan's air.** Keep-better scored the power
   of a record with the fan's speed (``HeaterEntities.fan_rpm``) by each
   block's recorded speed, so the air a walk switches the fan at was

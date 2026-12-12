@@ -813,6 +813,19 @@ the heat pump refitted on the same record they came 0.8 long, the 12
 from November on 2.7 and the 16 before it 0.6 short. The step rests on
 15 climbs of four weeks: a winter's record will place it better.
 
+A calibration on a winter's few weeks has the cold air's climbs and few
+others: the latest 28 days here held 17 climbs, 15 of them in air under
+59 degF. That is too few in warmer air to place a plane apart from the
+step, and a plane through all 17 claimed a COP over the share of
+Carnot's the fit allows (``cop_over_carnot``), in cold air on cold water
+far from the 117 to 143 degF the climbs were at, so the calibration kept
+the parameters before it. Where the parameters' heat was fitted on the
+heater (not in ``HeaterParams.unfitted``), such a record keeps their
+plane and places the step over it on the cold air's climbs
+(``heat_pump_fit.fit_cold_air_step``): 300 BTU/hr on those 28 days. The
+28 recoveries came 3.1 minutes long from November on with it and 0.2
+before it, against 14.2 and 0.3 with the parameters before.
+
 The fan's speed is in the record, and a calibration reads it
 (measured 2026-12-11). The heater reports its fan's target, 550 or 900
 rpm here, and 3,480 metered climb blocks of 10 minutes had one speed

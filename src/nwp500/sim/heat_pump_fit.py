@@ -866,6 +866,51 @@ def fit_heat_map(
     )
 
 
+def fit_cold_air_step(
+    rows: pd.DataFrame, base: CompressorParams, below_f: float
+) -> Plane | None:
+    """The cold air's step over ``base``'s heat plane, for evidence
+    that cannot place a plane of its own in warmer air (``fit_heat_map``
+    None): ``base``'s plane, and the step on what it leaves of
+    ``Evidence.heat``'s stretches in air under ``below_f``, their mean
+    by their minutes and at least 0; the span ``base``'s and theirs.
+    None with fewer than ``MIN_HEAT_STRETCHES`` there. A winter's few
+    weeks hold the cold air's climbs and few others."""
+    if len(rows) < MIN_HEAT_STRETCHES:
+        return None
+    cold = rows.loc[rows["air_f"].to_numpy(dtype=float) < below_f]
+    if len(cold) < MIN_HEAT_STRETCHES:
+        return None
+    air, water, heat, minutes = _columns(
+        cold, "air_f", "water_f", "heat_btu_h", "minutes"
+    )
+    plane = Plane(
+        level=base.heat_btu_h,
+        per_air=base.heat_btu_h_per_air_f,
+        per_water=base.heat_btu_h_per_water_f,
+    )
+    # The plane as ``with_planes`` applies it: no cross term, no step.
+    flat = with_planes(replace(base, cold_air_heat_below_f=None), plane, None)
+    left = heat - np.array(
+        [hp.heat_btu_h(flat, a, w) for a, w in zip(air, water, strict=True)]
+    )
+    a_lo, a_hi = _span(air)
+    w_lo, w_hi = _span(water)
+    return replace(
+        plane,
+        air_f=(
+            min(a_lo, base.heat_domain_air_f[0]),
+            max(a_hi, base.heat_domain_air_f[1]),
+        ),
+        water_f=(
+            min(w_lo, base.heat_domain_water_f[0]),
+            max(w_hi, base.heat_domain_water_f[1]),
+        ),
+        fan_high=max(0.0, float(np.average(left, weights=minutes))),
+        fan_below_f=below_f,
+    )
+
+
 def fit_power_map(
     rows: pd.DataFrame,
     fan_below_f: float | None = None,
@@ -1153,6 +1198,8 @@ def fit_heat_pump(
     base: CompressorParams,
     air_f: tuple[float, float] = ControllerParams().hp_air_range_f,
     water_f: tuple[float, float] = ControllerParams().hp_water_range_f,
+    *,
+    base_fitted: bool = False,
 ) -> HeatPumpFit:
     """Every part of the heat pump fitted on ``found``, over ``base``,
     its claims checked where it runs, the air ``air_f`` and the water
@@ -1160,13 +1207,21 @@ def fit_heat_pump(
     recorded speed at both, the air it runs high under is fitted on it
     (``fan_air``) and the power's plane with that air and those speeds;
     where the speeds recorded place no such air (all one speed, as from
-    a fan's entity held at one value), they are not read."""
+    a fan's entity held at one value), they are not read. With
+    ``base_fitted`` (its heat fitted on this heater, not
+    ``HeaterParams.unfitted``) and too few climbs in warmer air to
+    place a plane, the base's plane is kept and the cold air's step
+    placed over it (``fit_cold_air_step``)."""
     # The heat's step is the cold air's, under the base's air for it or
     # the heater's own; with no stretch under it, a plane through all.
+    # With too few climbs in warmer air to place a plane, a fitted
+    # base's plane stays and the cold air's climbs place the step over
+    # it.
     cold = base.cold_air_heat_below_f
-    heat = fit_heat_map(
-        found.heat, COLD_AIR_HEAT_BELOW_F if cold is None else cold
-    )
+    below = COLD_AIR_HEAT_BELOW_F if cold is None else cold
+    heat = fit_heat_map(found.heat, below)
+    if heat is None and base_fitted:
+        heat = fit_cold_air_step(found.heat, base, below)
     if cold is None and _stepped(heat) is None:
         heat = fit_heat_map(found.heat)
     fan = base.fan_high_below_air_f

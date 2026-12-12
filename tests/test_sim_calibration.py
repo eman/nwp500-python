@@ -274,9 +274,9 @@ class TestCalibrate:
         seen: list[tuple[Any, ...]] = []
         fit = hpf.fit_heat_pump
 
-        def spy(*args: Any) -> hpf.HeatPumpFit:
+        def spy(*args: Any, **kwargs: Any) -> hpf.HeatPumpFit:
             seen.append(args[2:])
-            return fit(*args)
+            return fit(*args, **kwargs)
 
         monkeypatch.setattr(hpf, "fit_heat_pump", spy)
         base = default_params()
