@@ -867,7 +867,10 @@ def fit_heat_map(
 
 
 def fit_power_map(
-    rows: pd.DataFrame, fan_below_f: float | None = None
+    rows: pd.DataFrame,
+    fan_below_f: float | None = None,
+    *,
+    recorded: bool = False,
 ) -> Plane | None:
     """The power's plane through ``Evidence.power``'s blocks, in the
     air and the water they were read at (``power_blocks``' ``water_f``);
@@ -878,10 +881,16 @@ def fit_power_map(
     one (a plane through the high speed's too would take in the step it
     is to leave), and the fan's step on what the plane leaves of the
     rest, their mean and at least 0, None with no block there; the span
-    is every block's."""
+    is every block's. ``recorded``: a block whose fan's speed was
+    recorded (``fan_recorded_high``) is at that speed, whatever its
+    air."""
     if len(rows) < MIN_POWER_BLOCKS:
         return None
     air, water, power = _columns(rows, "air_f", "water_f", "power_w")
+    stepped = fan_high(rows, fan_below_f)
+    if recorded:
+        speed = _recorded(rows)
+        stepped = np.where(np.isfinite(speed), speed > 0.5, stepped)
     return _fit_stepped(
         air,
         water,
@@ -889,7 +898,7 @@ def fit_power_map(
         np.ones(len(rows)),
         POWER_SLOPE_SIGNS,
         fan_below_f,
-        fan_high(rows, fan_below_f),
+        stepped,
         MIN_POWER_BLOCKS,
     )
 
@@ -915,9 +924,9 @@ def fan_high(rows: pd.DataFrame, below_f: float | None) -> np.ndarray:
     (``run_air_min_f``, which counts the minutes of the run no block
     keeps); where that is not given, its air or an earlier block's of
     its run (``cycle``, by ``start``) under it; each block's own air
-    alone without those. One whose fan's speed was recorded
-    (``fan_recorded_high``) ran at that speed, whatever its air. All
-    False with no ``below_f``."""
+    alone without those; a recorded speed is not read
+    (``fit_power_map``'s ``recorded``). All False with no
+    ``below_f``."""
     if below_f is None:
         return np.zeros(len(rows), dtype=bool)
     out = rows["air_f"].to_numpy(dtype=float) < below_f
@@ -935,8 +944,7 @@ def fan_high(rows: pd.DataFrame, below_f: float | None) -> np.ndarray:
     if "run_air_min_f" in rows.columns:
         coldest = rows["run_air_min_f"].to_numpy(dtype=float)
         out = np.where(np.isfinite(coldest), coldest < below_f, out)
-    recorded = _recorded(rows)
-    return np.where(np.isfinite(recorded), recorded > 0.5, out)
+    return out
 
 
 def _recorded(rows: pd.DataFrame) -> np.ndarray:
@@ -1150,7 +1158,9 @@ def fit_heat_pump(
     its claims checked where it runs, the air ``air_f`` and the water
     ``water_f`` (``violations``). Where ``found`` has the fan's
     recorded speed at both, the air it runs high under is fitted on it
-    (``fan_air``) and the power's plane with that air."""
+    (``fan_air``) and the power's plane with that air and those speeds;
+    where the speeds recorded place no such air (all one speed, as from
+    a fan's entity held at one value), they are not read."""
     # The heat's step is the cold air's, under the base's air for it or
     # the heater's own; with no stretch under it, a plane through all.
     cold = base.cold_air_heat_below_f
@@ -1164,7 +1174,7 @@ def fit_heat_pump(
     if recorded is not None:
         # The record says which speed each block ran at, and so the air
         # the fan changes at, whatever the base names.
-        power = fit_power_map(found.power, recorded)
+        power = fit_power_map(found.power, recorded, recorded=True)
         if power is not None:
             power = replace(power, fan_recorded=True)
     elif fan is None:
