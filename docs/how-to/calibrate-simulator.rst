@@ -185,6 +185,14 @@ fitted or kept the base's value, and why:
        heat the tank kept plus the loss just fitted; it needs 10. The
        error is the RMS heat error, BTU/h. Not applied when, with the
        power, it claims more than a heat pump can.
+   * - Fan's high speed (BTU/h and W)
+     - What the fan's high speed adds to the heat and to the power.
+       Each plane is fitted on the climbs of runs whose air stayed at
+       or over the fan's air, and the step on the rest; a climb the
+       air went under it in is left out of the heat's. The fan's air
+       is your parameters' ``fan_high_below_air_f``, or 59 °F where
+       they have none. With no climb under it the step stays as your
+       parameters have it.
    * - Power at 65 °F air, 120 °F water, and per °F of each
      - The heater's own power readings in 10-minute blocks of the
        climbs, each at the condenser's water on the record's replay

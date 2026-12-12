@@ -792,6 +792,27 @@ under a knee, tried first, read the held-out blocks 18.0 W low
 heat pump's refit of 2026-12-08, fitted with its plane on the record to
 12-07: 59.0 degF and +33.0 W (:doc:`/reference/simulator-inputs`).
 
+The high speed moves more heat too (measured 2026-12-11). Of 48
+draw-free climbs with the tank mixed (3,868 minutes, 2026-06-19 to
+12-11), 14 were in runs whose air had been under 59 degF from before
+their start (1,115 minutes, 11-14 to 12-11, the air 47.6 to 58.7 degF),
+and one more had its run's air go under it part way through, which is
+left out: its heat is part each speed's. The plane through the other 33
+(4,410 BTU/hr at 65 degF air and 120 degF water, +53.9 per degF of air,
+-17.0 per degF of water) read the 14 at 198 BTU/hr under the heat they
+made. Fitted on all but the latest 10 climbs, one plane through both
+speeds came 281 BTU/hr RMS off on those 10, and the plane with the step
+230. ``CompressorParams.fan_high_heat_btu_h`` adds the step to a walk's
+heat while its run's fan is high, as ``fan_high_w`` adds to its
+electricity. The forecasts show it: 28 recoveries with no draw in them,
+each walked from the tank replayed to its start, came 6.2 minutes long
+on average with parameters that had no fan air, the 12 from November on
+14.2 long and the 16 before it 0.3. With the heat pump refitted on the
+same record with the step they came 1.4 long, the 12 from November on
+4.6 and the 16 before it 1.0 short. The step rests on 14 climbs of four
+weeks, and moved between 119 and 198 BTU/hr with which of them it was
+fitted on: a winter's record will place it better.
+
 Over the 29 days, five runs were under way at a day's start, 00:00
 local, on a hot tank, the lower probe at 126 to 141 degF and 22 to 128
 minutes from the stop: 10-03's, 10-22's and 10-25's on days with every

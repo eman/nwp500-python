@@ -258,7 +258,10 @@ class TestTheRecord:
         _, _, path = history
         for c in _coasts(path):
             part = record.before(c.start)
-            assert len(part) <= REPLAY / tf.MINUTE + 20
+            # A day, the lag's reach, and back to the start of a
+            # compressor run under way a day before.
+            longest = max(b - a for a, b in record.compressor)
+            assert len(part) <= REPLAY / tf.MINUTE + 20 + longest
             assert tf.errors(TRUE, part, c) == tf.errors(TRUE, record, c)
 
     @pytest.mark.parametrize("seed", range(6))
@@ -623,6 +626,90 @@ def _climb(path: TankPath) -> tf.Coast:
         observed=_observed(path, a, b),
         compressor=(_at(a), _at(a) + hold, _at(b)),
     )
+
+
+class TestTheFansHighSpeed:
+    """A replayed or fitted run holds its fan's high speed from the
+    air's first minute under it to the run's end, as a forecast does."""
+
+    @staticmethod
+    def _fanned(step: float) -> tf.HeaterParams:
+        return replace(
+            TRUE,
+            compressor=replace(
+                TRUE.compressor,
+                fan_high_below_air_f=60.0,
+                fan_high_w=0.0,
+                fan_high_heat_btu_h=step,
+            ),
+        )
+
+    def test_the_replays_run_holds_it(self, record: tf.TankRecord) -> None:
+        (run,) = record.compressor
+        a = run[0]
+        run_of = tf._compressor  # pyright: ignore[reportPrivateUsage]
+        # Under 60 °F for ten minutes from half an hour in, then warm.
+        air = record.air_f.copy()
+        air[a + 30 : a + 40] = 55.0
+        cold = replace(record, air_f=air)
+        got = run_of(self._fanned(300.0), cold, run, 0)
+        assert got.fan_held
+        assert got.fan_high_at == cold.instant(a + 30)
+        warm = run_of(self._fanned(300.0), record, run, 0)
+        assert warm.fan_held and warm.fan_high_at is None
+        no_fan = replace(
+            TRUE,
+            compressor=replace(TRUE.compressor, fan_high_below_air_f=None),
+        )
+        assert run_of(no_fan, cold, run, 0).fan_high_at is None
+
+    def test_a_cropped_record_keeps_the_runs_start(
+        self, record: tf.TankRecord
+    ) -> None:
+        (run,) = record.compressor
+        a = run[0]
+        run_of = tf._compressor  # pyright: ignore[reportPrivateUsage]
+        air = record.air_f.copy()
+        air[a + 30 : a + 40] = 55.0
+        cold = replace(record, air_f=air)
+        # Cropped from an hour and a half into the run, after the dip.
+        at = cold.instant(a + 150)
+        part = cold.before(at, timedelta(hours=1))
+        assert part.start <= cold.instant(a)
+        (k,) = [k for k, r in enumerate(part.compressor) if r[1] > r[0] >= 0]
+        got = run_of(self._fanned(300.0), part, part.compressor[k], k)
+        assert got.on_at == cold.instant(a)
+        assert got.fan_high_at == cold.instant(a + 30)
+        lay = S.layout(TRUE)
+        whole = tf.replay(lay, self._fanned(300.0), cold, at)
+        cropped = tf.replay(lay, self._fanned(300.0), part, at)
+        assert whole is not None and cropped is not None
+        assert cropped.layers_f == pytest.approx(whole.layers_f, abs=0.05)
+
+    def test_an_events_run_holds_it(self, history: History) -> None:
+        _, _, path = history
+        climb = _climb(path)
+        a = COMPRESSOR[0][0]
+        # Under 60 °F for ten minutes from half an hour in, then warm.
+        dip = replace(
+            climb,
+            air=(
+                (_at(a), AIR),
+                (_at(a + 0.5), 55.0),
+                (_at(a + 0.5) + timedelta(minutes=10), AIR),
+            ),
+        )
+
+        def last(step: float) -> float:
+            du, dl = tf.errors(self._fanned(step), None, dip)
+            return (du[-1] + dl[-1]) / 2.0
+
+        lay = S.layout(TRUE)
+        per_f = lay.layer_btu_f * lay.layers
+        # 300 BTU/h from the dip to the run's end, two and a half
+        # hours, not for its ten minutes alone.
+        added = (last(300.0) - last(0.0)) * per_f
+        assert 0.8 * 750.0 < added < 1.1 * 750.0
 
 
 class TestTheCondenser:

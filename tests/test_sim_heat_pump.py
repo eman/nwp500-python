@@ -55,8 +55,58 @@ class TestTheMap:
             assert hp.power_w(c, air, 120.0) == pytest.approx(
                 hp.power_w(plain, air, 120.0) + 24.0
             )
-        # The heat is not changed: only the electricity.
+        # The heat is not changed: its step is its own.
         assert hp.heat_btu_h(c, 50.0, 120.0) == hp.heat_btu_h(C, 50.0, 120.0)
+
+    def test_the_fan_adds_its_heat_in_cold_air(self) -> None:
+        c = replace(C, fan_high_below_air_f=60.0, fan_high_heat_btu_h=250.0)
+        plain = replace(C, fan_high_below_air_f=None)
+        assert hp.heat_btu_h(c, 70.0, 120.0) == hp.heat_btu_h(
+            plain, 70.0, 120.0
+        )
+        assert hp.heat_btu_h(c, 60.0, 120.0) == hp.heat_btu_h(
+            plain, 60.0, 120.0
+        )
+        for air in (59.9, 50.0, 40.0):
+            assert hp.heat_btu_h(c, air, 120.0) == pytest.approx(
+                hp.heat_btu_h(plain, air, 120.0) + 250.0
+            )
+        # The electricity is not changed: its step is its own.
+        assert hp.power_w(c, 50.0, 120.0) == hp.power_w(plain, 50.0, 120.0)
+
+    def test_a_run_says_its_fans_speed_to_the_heat(self) -> None:
+        c = replace(C, fan_high_below_air_f=60.0, fan_high_heat_btu_h=250.0)
+        plain = hp.heat_btu_h(C, 70.0, 120.0)
+        assert hp.heat_btu_h(c, 70.0, 120.0, fan_high=True) == plain + 250.0
+        assert hp.heat_btu_h(c, 50.0, 120.0, fan_high=False) == pytest.approx(
+            hp.heat_btu_h(C, 50.0, 120.0)
+        )
+        # With no air set for the fan there is no high speed to run at.
+        none = replace(C, fan_high_heat_btu_h=250.0)
+        assert hp.heat_btu_h(none, 70.0, 120.0, fan_high=True) == plain
+
+    @pytest.mark.parametrize("high", [True, False, None])
+    def test_the_heat_is_conserved_at_either_speed(
+        self, high: bool | None
+    ) -> None:
+        c = replace(
+            C,
+            fan_high_below_air_f=60.0,
+            fan_high_w=24.0,
+            fan_high_heat_btu_h=250.0,
+        )
+        for air in (50.0, 70.0):
+            assert hp.evaporator_btu_h(
+                c, air, 120.0, fan_high=high
+            ) + hp.power_w(
+                c, air, 120.0, fan_high=high
+            ) * BTU_PER_WH == pytest.approx(
+                hp.heat_btu_h(c, air, 120.0, fan_high=high)
+            )
+            assert hp.cop(c, air, 120.0, fan_high=high) == pytest.approx(
+                hp.heat_btu_h(c, air, 120.0, fan_high=high)
+                / (hp.power_w(c, air, 120.0, fan_high=high) * BTU_PER_WH)
+            )
 
     def test_a_run_says_its_fans_speed(self) -> None:
         c = replace(C, fan_high_below_air_f=60.0, fan_high_w=24.0)
@@ -106,6 +156,22 @@ class TestTheMap:
             replace(C, fan_high_below_air_f=float("nan"))
         with pytest.raises(ValueError, match="fan_high_w"):
             replace(C, fan_high_w=float("inf"))
+
+    def test_a_document_carries_the_fans_heat(self) -> None:
+        p = sim.default_params()
+        c = replace(
+            p.compressor, fan_high_below_air_f=59.0, fan_high_heat_btu_h=244.5
+        )
+        doc = json.loads(
+            json.dumps(params_to_document(replace(p, compressor=c)))
+        )
+        assert params_from_document(doc).compressor.fan_high_heat_btu_h == 244.5
+        # A document written before the heat had a step reads as none.
+        del doc["compressor"]["fan_high_heat_btu_h"]
+        assert params_from_document(doc).compressor.fan_high_heat_btu_h == 0.0
+        assert CompressorParams().fan_high_heat_btu_h == 0.0
+        with pytest.raises(ValueError, match="fan_high_heat_btu_h"):
+            replace(C, fan_high_heat_btu_h=float("nan"))
 
     def test_it_is_quoted_at_its_reference(self) -> None:
         assert hp.heat_btu_h(C, 65.0, 120.0) == C.heat_btu_h

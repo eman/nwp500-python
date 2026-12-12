@@ -954,11 +954,18 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        as read and 2.9 with the warmth taken off, and the day's
        electricity 11.41 % off against 12.66.
      - Measured 2026-10-28
-   * - ``compressor.fan_high_below_air_f`` and ``fan_high_w``
-     - 59.0 degF and +33.0 W
+   * - ``compressor.fan_high_below_air_f``, ``fan_high_w`` and
+       ``fan_high_heat_btu_h``
+     - 59.0 degF, +33.0 W and 0 BTU/hr
      - A walk's run puts its fan at the high speed from the first
-       instant the air is under the air given to the run's end, and the
-       electricity is the plane's plus the step while it is. A run a
+       instant the air is under the air given to the run's end, and
+       while it is the electricity is its plane's plus ``fan_high_w``
+       and the heat its plane's plus ``fan_high_heat_btu_h``. The
+       example's heat plane was fitted through both speeds, so its heat
+       step is 0; a calibration fits the plane on the low speed's
+       climbs and the step on the high's (+198 BTU/hr on 14 climbs of
+       2026-11-14 to 12-11, :doc:`/explanation/simulator`,
+       "Accuracy"). A run a
        walk ends under way keeps its fan's speed in its end state; a run
        under way at a scenario's start without one reads its fan from
        that start. One NWP500-65's fan (measured 2026-11-05, homedb
@@ -982,7 +989,9 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        the blocks of a run so, fits the plane on the low speed's and the
        step, at least 0, on the high's; with too few at the low speed,
        or too alike to place a plane, it keeps the base's map, and with
-       none at the high the base's step. Over 2026-04-17 to 12-07 the
+       none at the high the base's step. From parameters with no fan
+       air it tries 59 degF, and keeps it where the record has climbs
+       or blocks under it. Over 2026-04-17 to 12-07 the
        fan went to its high speed 57 times with the air at the heater
        under 59.2 degF in 95 % of them; on the 590 blocks of runs whose
        air was under 59 degF the step, fitted with the plane above,
