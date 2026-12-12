@@ -210,7 +210,8 @@ Hot water and calibration
       Plane, fit_heat_map, fit_power_map, heat_map_error,
       power_map_error, fit_overshoot,
       overshoot_error, violations, with_planes, HeatPumpFit,
-      fit_heat_pump, with_heat_pump, MIN_HEAT_STRETCHES,
+      fit_heat_pump, with_heat_pump, fit_cold_air_step,
+      MIN_HEAT_STRETCHES, MIN_COLD_STEP_STRETCHES,
       MIN_POWER_BLOCKS, MIN_RUN_ONS, CARNOT_SHARE,
       MIN_POWER_W, CHECK_POINTS, HEAT_SLOPE_SIGNS, POWER_SLOPE_SIGNS
 

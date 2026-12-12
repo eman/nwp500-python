@@ -5,6 +5,23 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **A winter's few cold climbs step the base's plane, and fewer keep
+  it.** Where a calibration's parameters had their heat fitted on the
+  heater and its climbs were too few in warmer air to place a plane, too
+  few in the cold air to place the step fell back to a plane through
+  the winter's climbs alone, which claimed a COP over Carnot's share or
+  set the air's slope from a few weeks of cold air. Such a record now
+  keeps the parameters' heat. The step, one mean, needs 5 climbs in the
+  cold air, not a plane's 10
+  (``heat_pump_fit.MIN_COLD_STEP_STRETCHES``). On one installation's
+  28 days to each of 2026-11-28 to 2026-12-12, the step came 283 to
+  307 BTU/hr and a keep-better calibration kept it each time. Before
+  this, five of those windows refused the refit and one kept a plane
+  with 86 BTU/hr per °F of air against the parameters' 55.
+
 Version 9.15.2 (2026-12-12)
 ===========================
 
