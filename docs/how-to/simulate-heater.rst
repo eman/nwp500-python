@@ -141,6 +141,7 @@ pass it with ``--sources`` (or set ``NWP500_SOURCES``):
    inlet = "sensor.cold_supply_temperature"
    demand = "binary_sensor.hot_water_demand"  # on while hot water is drawn
    circulation_speed = "sensor.circulation_pump_speed"
+   circulation_flow = "sensor.circulation_pump_flow"  # the pump's own flow
    weather = "weather.forecast_home"
    draw_flow = "sensor.hot_water_draw_flow"  # the household's draws
 

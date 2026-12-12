@@ -637,7 +637,9 @@ nothing is charged.
        displaces water about two thirds cooled, and its gallons are
        scaled by that share.
    * - ``flow_gpm``
-     - The flow a run is priced at.
+     - The flow a run is priced at. A calibration given the pump's own
+       flow readings measures it: the median of the last 14 days' runs
+       (``calibration.measure_circulation_flow``).
    * - ``meter_share``
      - The share of a run's own flow a household flow meter also reads
        (default 0, a meter the circulation does not pass). A replay of a

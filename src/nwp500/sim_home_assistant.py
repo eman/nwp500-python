@@ -142,6 +142,10 @@ class Entities:
     demand: str | None = None
     #: The circulation pump's speed.
     circulation_speed: str | None = None
+    #: The flow the circulation pump reads while it runs, for the flow
+    #: a run is priced at (``CirculationParams.flow_gpm``): a
+    #: calibration measures it on the runs (``sim_calibrate``).
+    circulation_flow: str | None = None
     #: A weather entity with an hourly forecast, its ``temperature``
     #: attribute the outdoor air.
     weather: str | None = None
@@ -184,6 +188,7 @@ def sources_from(doc: Mapping[str, Any], environ: Mapping[str, str]) -> Sources:
         inlet = "sensor.cold_supply_temperature"
         demand = "binary_sensor.hot_water_demand"
         circulation_speed = "sensor.circulation_pump_speed"
+        circulation_flow = "sensor.circulation_pump_flow"
         weather = "weather.forecast_home"
         draw_flow = "sensor.hot_water_draw_flow"
 
@@ -1713,6 +1718,10 @@ class RecordInputs:
     #: not observed, whatever the readings either side say.
     air_outages: tuple[Span, ...] = ()
     humidity_outages: tuple[Span, ...] = ()
+    #: The circulation pump's own flow readings, gal/min: what a
+    #: calibration measures the flow a run is priced at on
+    #: (``sim.calibration.measure_circulation_flow``).
+    circulation_flow: list[Reading] | None = None
 
 
 async def record_inputs(
@@ -1726,7 +1735,17 @@ async def record_inputs(
     only its own span; the notes say how much."""
     notes: list[str] = []
     e = entities
-    names = [n for n in (e.air, e.humidity, e.demand, e.circulation_speed) if n]
+    names = [
+        n
+        for n in (
+            e.air,
+            e.humidity,
+            e.demand,
+            e.circulation_speed,
+            e.circulation_flow,
+        )
+        if n
+    ]
     if not names:
         return RecordInputs(None, None, None, None, ())
     try:
@@ -1734,7 +1753,7 @@ async def record_inputs(
     except HomeAssistantError as err:
         return RecordInputs(None, None, None, None, (f"not read ({err})",))
     units: dict[str, str | None] = {}
-    for n in (e.air, e.humidity, e.circulation_speed):
+    for n in (e.air, e.humidity, e.circulation_speed, e.circulation_flow):
         if n:
             try:
                 units[n] = (await client.state(n)).unit
@@ -1827,6 +1846,15 @@ async def record_inputs(
                 outage("circulation", down)
         except ValueError as err:
             notes.append(f"circulation: {err}")
+    pump_flow = None
+    if e.circulation_flow and e.circulation_flow in units:
+        try:
+            pump_flow = covered(
+                "circulation flow",
+                read_in("circulation flow", e.circulation_flow, to_gpm),
+            )
+        except ValueError as err:
+            notes.append(f"circulation flow: {err}")
     air_down = (
         tuple(sa.join_spans(got.outages.get(e.air, []), unread.get("air", [])))
         if air is not None and e.air
@@ -1856,6 +1884,7 @@ async def record_inputs(
         tuple(notes),
         air_outages=air_down,
         humidity_outages=rh_down,
+        circulation_flow=pump_flow,
     )
 
 

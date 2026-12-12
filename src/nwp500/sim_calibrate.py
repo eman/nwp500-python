@@ -197,6 +197,14 @@ class Calibrated:
     #: held out of its refit, and that evidence (``score``).
     judged: tuple[Judged, ...] = ()
     held: HeldOut | None = None
+    #: The circulation's flow measured on its runs, where it was
+    #: (``sim.calibration.measure_circulation_flow``): its figure, how
+    #: many runs and their span. With ``keep_better``, on the runs not
+    #: held out, and in the parameters only where it was kept.
+    flow: cal.CirculationFlow | None = None
+    #: The runs with their flow read, and why none was measured.
+    n_flow_runs: int = 0
+    flow_why: str = ""
 
 
 # ── keeping the better fit ──────────────────────────────────────────
@@ -206,7 +214,7 @@ class Calibrated:
 FAN_AIR_TERM = "Fan's high speed under air of (°F)"
 #: The groups of terms ``keep_better`` judges, each kept or replaced
 #: whole: the terms one fit fits together.
-GROUPS = ("tank", "heat_map", "power_map", "run_on")
+GROUPS = ("tank", "heat_map", "power_map", "run_on", "circulation_flow")
 
 
 @dataclass(frozen=True)
@@ -233,6 +241,9 @@ class HeldOut:
     tank: tuple[tf.Coast, ...]
     record: tf.TankRecord | None
     heat_pump: hpf.Evidence
+    #: The circulation's latest runs with their flow read
+    #: (``sim.calibration.run_flows``).
+    circulation: tuple[tuple[datetime, datetime, float], ...] = ()
 
 
 def _split(n: int) -> int:
@@ -262,7 +273,9 @@ def score(
     - ``power_map``: the power's RMS error on the climbs' metered
       blocks, each at the water it was read at (``_heat_pump_evidence``),
       W;
-    - ``run_on``: the overshoot's mean absolute error at the stops, °F.
+    - ``run_on``: the overshoot's mean absolute error at the stops, °F;
+    - ``circulation_flow``: the circulation's flow's mean absolute error
+      on the runs' own (``sim.calibration.run_flows``), gal/min.
 
     Raises ``CalibrationInputError`` for a ``done`` not made with
     ``keep_better``."""
@@ -280,7 +293,89 @@ def score(
         "run_on": hpf.overshoot_error(
             held.heat_pump.runs, params.controller.hp_stop_overshoot_f
         ),
+        "circulation_flow": _flow_error(held.circulation, params),
     }
+
+
+def _flow_error(
+    runs: Sequence[tuple[datetime, datetime, float]], params: HeaterParams
+) -> float | None:
+    """``params``' circulation flow's mean absolute error on ``runs``'
+    own, gal/min; None with none, or no circulation."""
+    c = params.circulation
+    if not runs or c is None:
+        return None
+    return float(np.mean([abs(f - c.flow_gpm) for _, _, f in runs]))
+
+
+@dataclass(frozen=True)
+class _Flow:
+    """The circulation's flow over a calibration (``_circulation_flow``):
+    the parameters with it, what was measured, the runs read, why none
+    was measured, and with ``keep_better`` the judgement and the runs
+    held out."""
+
+    params: HeaterParams
+    measured: cal.CirculationFlow | None
+    n_runs: int
+    why: str
+    judged: Judged | None = None
+    held: tuple[tuple[datetime, datetime, float], ...] = ()
+
+
+def _circulation_flow(
+    base: HeaterParams, record: RecordInputs | None, keep_better: bool
+) -> _Flow:
+    """``base`` with its circulation's flow measured on the record's
+    runs (``RecordInputs.circulating``) of its last 14 days
+    (``sim.calibration.RECENT_FLOW_WINDOW``) from the pump's own
+    readings (``RecordInputs.circulation_flow``); with ``keep_better``,
+    on all but the latest of those runs, and kept only where it scores
+    better on them (``_flow_error``). Without the readings, the base's
+    stands."""
+    c = base.circulation
+    if c is None:
+        why = "no circulation in the parameters"
+    elif (
+        record is None or not record.circulating or not record.circulation_flow
+    ):
+        why = "no circulation runs with the pump's flow given"
+    else:
+        why = ""
+    if c is None or record is None or why:
+        judged = Judged(
+            "circulation_flow", "base", None, None, 0, f"kept the base: {why}"
+        )
+        return _Flow(base, None, 0, why, judged if keep_better else None)
+    what = "circulation runs with their flow read"
+    read = cal.run_flows(
+        record.circulating or [], record.circulation_flow or []
+    )
+    n = len(read)
+    k = _split(n) if keep_better else 0
+    fit_on, held = read[: n - k], read[n - k :]
+    measured = cal.circulation_flow_of(fit_on)
+    if measured is None:
+        why = f"{len(fit_on)} {what}; {cal.MIN_RUNS_FOR_FLOW} needed"
+    candidate = (
+        base
+        if measured is None
+        else replace(base, circulation=replace(c, flow_gpm=measured.flow_gpm))
+    )
+    if not keep_better:
+        return _Flow(candidate, measured, n, why)
+    judged = _judge(
+        "circulation_flow",
+        what,
+        len(held),
+        _flow_error(held, base),
+        None if measured is None else _flow_error(held, candidate),
+        refit_exists=measured is not None,
+        needed=cal.MIN_RUNS_FOR_FLOW,
+        n_all=n,
+    )
+    kept = candidate if judged.kept == "refit" else base
+    return _Flow(kept, measured, n, why, judged, tuple(held))
 
 
 def _judge(
@@ -1097,7 +1192,11 @@ def _fit(
     tank_weeks: float | None = TANK_WEEKS,
 ) -> Calibrated:
     """The fits on ``frame`` (``history``'s or ``change_history``'s),
-    prepared (``_prepare``), the tank's on its last ``tank_weeks``."""
+    prepared (``_prepare``), the tank's on its last ``tank_weeks``. The
+    circulation's flow is measured first, the tank's replay of its runs
+    priced at it (``_circulation_flow``)."""
+    flow = _circulation_flow(base, record, keep_better)
+    base = flow.params
     ready = _prepare(frame, notes, air, ambient, humidity, record, gaps)
     frame, how, recovery_air = ready.frame, ready.air, ready.recovery_air
     gap, n_gaps = ready.max_gap, ready.n_gaps
@@ -1108,6 +1207,9 @@ def _fit(
         fitted, tank, judged, held = _keep_better(
             ready, base, draws, map_, tank_weeks
         )
+        if flow.judged is not None:
+            judged = (*judged, flow.judged)
+        held = replace(held, circulation=flow.held)
     else:
         found = _tank_events(ready, base, draws, tank_weeks)
         fit, why = _fit_tank(base, found, map_)
@@ -1143,6 +1245,9 @@ def _fit(
         n_runs_without_air=unread,
         judged=judged,
         held=held,
+        flow=flow.measured,
+        n_flow_runs=flow.n_runs,
+        flow_why=flow.why,
     )
     if unread:
         done = replace(done, notes=(*done.notes, air_unread_note(done)))
@@ -1311,6 +1416,7 @@ _GROUP_TERMS = {
         FAN_AIR_TERM,
     ),
     "run_on": ("Run-on overshoot (°F)",),
+    "circulation_flow": ("Circulation's flow (gal/min)",),
 }
 
 
@@ -1330,6 +1436,9 @@ def _values(params: HeaterParams) -> dict[str, str]:
         _num(c.fan_high_w),
         _num(c.fan_high_below_air_f),
         _num(params.controller.hp_stop_overshoot_f),
+        _num(
+            None if params.circulation is None else params.circulation.flow_gpm
+        ),
     )
     names = [n for group in _GROUP_TERMS.values() for n in group]
     return dict(zip(names, values, strict=True))
@@ -1630,4 +1739,20 @@ def report(done: Calibrated) -> list[Term]:
             else needs(pump.n_runs, "draw-free run-ons", hpf.MIN_RUN_ONS),
         ),
     ]
+    circulation = c.params.circulation
+    measured = done.flow
+    terms.append(
+        Term(
+            "Circulation's flow (gal/min)",
+            _num(None if circulation is None else circulation.flow_gpm),
+            f"{done.n_flow_runs} runs",
+            "-",
+            measured is not None,
+            done.flow_why,
+            note=""
+            if measured is None
+            else f"median of {measured.n_runs} runs' own, "
+            f"{measured.start:%Y-%m-%d} to {measured.end:%Y-%m-%d}",
+        )
+    )
     return _judged(terms, done) if done.judged else terms

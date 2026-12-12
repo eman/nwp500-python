@@ -745,6 +745,81 @@ class MeasuredRun:
     rest_h: float | None = None
 
 
+@dataclass(frozen=True)
+class CirculationFlow:
+    """The circulation's flow measured on its runs
+    (``measure_circulation_flow``), gal/min, and what it was measured
+    on: how many runs, the first one's start and the last one's end."""
+
+    flow_gpm: float
+    n_runs: int
+    start: datetime
+    end: datetime
+
+
+def run_flows(
+    runs: Sequence[tuple[datetime, datetime]],
+    flow: Sequence[tuple[datetime, float]],
+    *,
+    window: timedelta | None = RECENT_FLOW_WINDOW,
+) -> list[tuple[datetime, datetime, float]]:
+    """Each of the circulation's ``runs`` with the flow read through
+    it, gal/min: the median of its readings from ``start`` to ``end``
+    over 0, the first left out (it may be read before the flow
+    settled). A run with none left is left out, and so is one
+    that started more than ``window`` before the last run's end (None:
+    every run): the flow is a setting that moves in steps."""
+    rows = sorted(flow)
+    times = [t for t, _ in rows]
+    out: list[tuple[datetime, datetime, float]] = []
+    ordered = sorted(runs)
+    if window is not None and ordered:
+        last = max(b for _, b in ordered)
+        ordered = [(a, b) for a, b in ordered if a >= last - window]
+    for a, b in ordered:
+        lo = bisect.bisect_left(times, a)
+        hi = bisect.bisect_right(times, b)
+        settled = [v for _, v in rows[lo:hi][1:] if v > 0.0]
+        if settled:
+            out.append((a, b, float(np.median(settled))))
+    return out
+
+
+def measure_circulation_flow(
+    runs: Sequence[tuple[datetime, datetime]],
+    flow: Sequence[tuple[datetime, float]],
+    *,
+    window: timedelta | None = RECENT_FLOW_WINDOW,
+    min_runs: int = MIN_RUNS_FOR_FLOW,
+) -> CirculationFlow | None:
+    """The flow a circulation run is priced at
+    (``CirculationParams.flow_gpm``), from the circulation's own readings
+    (``flow``, gal/min) over its ``runs`` in the ``window`` before the
+    last one's end: the median of each run's flow (``run_flows``). None
+    with fewer than ``min_runs`` runs read. ``recent_flow_gpm`` does the
+    same on runs measured with their return line."""
+    return circulation_flow_of(
+        run_flows(runs, flow, window=window), min_runs=min_runs
+    )
+
+
+def circulation_flow_of(
+    read: Sequence[tuple[datetime, datetime, float]],
+    *,
+    min_runs: int = MIN_RUNS_FOR_FLOW,
+) -> CirculationFlow | None:
+    """``measure_circulation_flow`` on runs already read
+    (``run_flows``)."""
+    if len(read) < min_runs:
+        return None
+    return CirculationFlow(
+        flow_gpm=float(np.median([f for _, _, f in read])),
+        n_runs=len(read),
+        start=read[0][0],
+        end=read[-1][1],
+    )
+
+
 def _held_at(
     rows: Sequence[tuple[datetime, float]],
     at: Sequence[datetime],
