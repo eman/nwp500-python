@@ -185,19 +185,27 @@ fitted or kept the base's value, and why:
        heat the tank kept plus the loss just fitted; it needs 10. The
        error is the RMS heat error, BTU/h. Not applied when, with the
        power, it claims more than a heat pump can.
-   * - Fan's high speed (BTU/h and W)
-     - What the fan's high speed adds to the heat and to the power.
-       Each plane is fitted on the climbs of runs whose air stayed at
-       or over the fan's air, and the step on the rest; a climb the
-       air went under it in is left out of the heat's. The fan's air
-       is your parameters' ``fan_high_below_air_f``, or 59 °F where
-       they have none. With no climb under it the step stays as your
-       parameters have it.
+   * - Cold air's step (BTU/h)
+     - What the heat pump heats over its plane in cold air. The plane
+       is fitted on the climbs in air at or over your parameters'
+       ``cold_air_heat_below_f``, or 59 °F where they have none, and
+       the step on the rest. With no climb under it the step stays as
+       your parameters have it.
    * - Power at 65 °F air, 120 °F water, and per °F of each
      - The heater's own power readings in 10-minute blocks of the
        climbs, each at the condenser's water on the record's replay
        (the lower probe's without the air to replay with); it needs
        30. The error is the RMS power error, W.
+   * - Fan's high speed (W), and under air of (°F)
+     - What the fan's high speed adds to the power, and the air it
+       runs high under. With the fan's speed in the record (the
+       heater's target fan rpm: ``fan_rpm`` of ``HeaterEntities``, or
+       the statuses' own), each block's speed is the recorded one, and
+       the air is the one that tells the most blocks by it. Without
+       it, a block ran high where its run's air had been under your
+       parameters' ``fan_high_below_air_f``, or 59 °F where they have
+       none. With no block at the high speed the step stays as your
+       parameters have it.
    * - Run-on overshoot
      - The lower probe past the target at the stop: the median of 5
        draw-free runs or more.
@@ -572,6 +580,7 @@ unobserved, as a gap between statuses is.
        power="sensor.water_heater_current_power",
        energy_to_setpoint="sensor.water_heater_energy_to_setpoint",
        ambient="sensor.water_heater_ambient_temperature",
+       fan_rpm="sensor.water_heater_target_fan_rpm",
    )
    end = datetime.now(UTC)
    start = end - timedelta(days=60)

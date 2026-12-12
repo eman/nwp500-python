@@ -1,9 +1,9 @@
 """The heat pump as a performance map: the heat it puts into the tank and
 the electricity it draws, each a plane in the air at the heater and the
 lower tank's water about ``params.MAP_REF_AIR_F`` and
-``params.MAP_REF_WATER_F``, each with the evaporator fan's high speed
-added in cold air (``CompressorParams.fan_high_w``,
-``fan_high_heat_btu_h``). Each is
+``params.MAP_REF_WATER_F``, the electricity with the evaporator fan's
+high speed added in cold air (``CompressorParams.fan_high_w``) and the
+heat with what cold air adds to it (``cold_air_heat_btu_h``). Each is
 read along its plane wherever the heat pump runs (the walk holds its
 reads to the controller's envelope, ``stratified.Layout.map_air_f`` and
 ``map_water_f``), past the span it was fitted on (``CompressorParams``'
@@ -63,17 +63,11 @@ def _fan_high(c: CompressorParams, air_f: float, fan_high: bool | None) -> bool:
     return fan_high
 
 
-def heat_btu_h(
-    c: CompressorParams,
-    air_f: float,
-    water_f: float,
-    *,
-    fan_high: bool | None = None,
-) -> float:
+def heat_btu_h(c: CompressorParams, air_f: float, water_f: float) -> float:
     """The heat into the tank with the air at ``air_f`` and the lower
-    tank at ``water_f``, BTU/h: the plane, and with the fan at its high
-    speed ``CompressorParams.fan_high_heat_btu_h``. ``fan_high`` as
-    ``power_w`` takes it."""
+    tank at ``water_f``, BTU/h: the plane, and in air under
+    ``CompressorParams.cold_air_heat_below_f`` its
+    ``cold_air_heat_btu_h``."""
     q = _plane(
         air_f,
         water_f,
@@ -82,8 +76,8 @@ def heat_btu_h(
         c.heat_btu_h_per_water_f,
         c.heat_btu_h_per_air_water_f,
     )
-    if _fan_high(c, air_f, fan_high):
-        q += c.fan_high_heat_btu_h
+    if c.cold_air_heat_below_f is not None and air_f < c.cold_air_heat_below_f:
+        q += c.cold_air_heat_btu_h
     return q
 
 
@@ -138,9 +132,9 @@ def cop(
     *,
     fan_high: bool | None = None,
 ) -> float:
-    """The heat over the electricity there, the fan's speed as the maps
-    take it (``power_w``)."""
-    return heat_btu_h(c, air_f, water_f, fan_high=fan_high) / (
+    """The heat over the electricity there, the fan's speed as
+    ``power_w`` takes it."""
+    return heat_btu_h(c, air_f, water_f) / (
         power_w(c, air_f, water_f, fan_high=fan_high) * BTU_PER_WH
     )
 
@@ -153,8 +147,8 @@ def evaporator_btu_h(
     fan_high: bool | None = None,
 ) -> float:
     """The heat it takes from the air there, BTU/h: the heat less the
-    electricity, the fan's speed as the maps take it (``power_w``)."""
-    return heat_btu_h(c, air_f, water_f, fan_high=fan_high) - power_w(
+    electricity, the fan's speed as ``power_w`` takes it."""
+    return heat_btu_h(c, air_f, water_f) - power_w(
         c, air_f, water_f, fan_high=fan_high
     ) * (BTU_PER_WH)
 

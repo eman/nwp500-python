@@ -597,6 +597,7 @@ _COLUMNS = (
     ("heater_air_f", "d"),
     ("heater_cabinet_f", "d"),
     ("setpoint_f", "d"),
+    ("fan_rpm", "d"),
 )
 
 
@@ -626,6 +627,7 @@ def _row(s: DeviceStatus) -> tuple[float | bool, ...]:
         if s.comp_use is False
         else float("nan"),
         _from_device(HalfCelsius(s.dhw_temperature_setting_raw)),
+        float(s.target_fan_rpm),
     )
 
 
@@ -644,9 +646,10 @@ def history(
     Everything a status carries is read from it: the probes, what is
     heating, ``dhw_use``, the lower probe's stop threshold, what rules a
     sample out of a heat-pump recovery, the power it draws, the energy
-    still to heat, and the heater's own air reading while its compressor
-    runs. ``readings`` is taken one at a time and only those values are
-    kept, so a generator over a long recording
+    still to heat, the heater's own air reading while its compressor
+    runs, and its fan's target speed. ``readings`` is taken one at a
+    time and only those values are kept, so a generator over a long
+    recording
     (``status_history.iter_read``) needs memory for the history, not
     for its statuses.
 
@@ -786,6 +789,8 @@ class ChangeRows:
     heater_air_f: Changes = ()
     #: The DHW setpoint.
     setpoint_f: Changes = ()
+    #: The evaporator fan's speed, rpm: its target, or as measured.
+    fan_rpm: Changes = ()
     #: The spans a value was unknown (Home Assistant's ``unavailable``
     #: or ``unknown``): unobserved, like a gap between statuses.
     outages: Sequence[tuple[datetime, datetime]] = ()
@@ -960,6 +965,7 @@ def change_history(
                 rows.energy_to_setpoint_wh,
                 rows.heater_air_f,
                 rows.setpoint_f,
+                rows.fan_rpm,
             )
             if series
         ]
@@ -1014,6 +1020,7 @@ def change_history(
             compressor, nan, _held_at(rows.heater_air_f, at, nan, float)
         ),
         "setpoint_f": optional(rows.setpoint_f),
+        "fan_rpm": optional(rows.fan_rpm),
     }
     # ``history``'s columns, in its order, less the values not given.
     data = {k: v for k, v in columns.items() if v is not None}

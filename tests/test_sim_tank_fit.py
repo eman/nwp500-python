@@ -639,8 +639,7 @@ class TestTheFansHighSpeed:
             compressor=replace(
                 TRUE.compressor,
                 fan_high_below_air_f=60.0,
-                fan_high_w=0.0,
-                fan_high_heat_btu_h=step,
+                fan_high_w=step,
             ),
         )
 
@@ -685,31 +684,6 @@ class TestTheFansHighSpeed:
         cropped = tf.replay(lay, self._fanned(300.0), part, at)
         assert whole is not None and cropped is not None
         assert cropped.layers_f == pytest.approx(whole.layers_f, abs=0.05)
-
-    def test_an_events_run_holds_it(self, history: History) -> None:
-        _, _, path = history
-        climb = _climb(path)
-        a = COMPRESSOR[0][0]
-        # Under 60 °F for ten minutes from half an hour in, then warm.
-        dip = replace(
-            climb,
-            air=(
-                (_at(a), AIR),
-                (_at(a + 0.5), 55.0),
-                (_at(a + 0.5) + timedelta(minutes=10), AIR),
-            ),
-        )
-
-        def last(step: float) -> float:
-            du, dl = tf.errors(self._fanned(step), None, dip)
-            return (du[-1] + dl[-1]) / 2.0
-
-        lay = S.layout(TRUE)
-        per_f = lay.layer_btu_f * lay.layers
-        # 300 BTU/h from the dip to the run's end, two and a half
-        # hours, not for its ten minutes alone.
-        added = (last(300.0) - last(0.0)) * per_f
-        assert 0.8 * 750.0 < added < 1.1 * 750.0
 
 
 class TestTheCondenser:
