@@ -694,8 +694,8 @@ class TestTheSlopesSigns:
 
     def test_the_heats_step_weighs_each_stretch_by_its_minutes(self) -> None:
         rows = self._fanned_heat(8)
-        under = rows["air_f"] < 60.0
-        first = rows.index[under][0]
+        under = rows["air_f"].to_numpy(dtype=float) < 60.0
+        first = int(np.flatnonzero(under)[0])
         # One long stretch at the high speed reads 400 BTU/h higher.
         rows.loc[first, "heat_btu_h"] += 400.0
         rows.loc[first, "minutes"] = 600.0
@@ -734,6 +734,17 @@ class TestTheSlopesSigns:
             None,
         )
         assert hpf.heat_map_error(both, c) == pytest.approx(0.0, abs=1e-6)
+
+    def test_a_step_goes_only_with_the_air_it_was_fitted_under(self) -> None:
+        base = replace(default_params().compressor, fan_high_below_air_f=59.0)
+        at_60 = hpf.Plane(4400.0, 50.0, -15.0, fan_high=200.0, fan_below_f=60.0)
+        with pytest.raises(ValueError, match="60 °F"):
+            hpf.with_planes(base, at_60, None)
+        none = replace(base, fan_high_below_air_f=None)
+        at_58 = hpf.Plane(400.0, 1.2, 2.7, fan_high=24.0, fan_below_f=58.0)
+        with pytest.raises(ValueError, match="58 °F"):
+            hpf.with_planes(none, at_60, at_58)
+        assert hpf.with_planes(none, at_60, None).fan_high_below_air_f == 60.0
 
     def test_too_few_climbs_at_the_low_speed_fit_no_heat(self) -> None:
         rows = self._fanned_heat(9)

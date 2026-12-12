@@ -706,14 +706,21 @@ def _keep_better_heat_pump(
         judged.append(j)
         return j.kept == "refit"
 
+    heat_candidate = hpf.with_planes(base, refit.heat, None)
+    # The base and the refit are scored on the same climbs: those the
+    # refit's fan ran at one speed throughout (``one_speed``), which a
+    # base with no fan air or the same one leaves as they are.
+    scored_heat = held_heat.loc[
+        hpf.one_speed(held_heat, heat_candidate.fan_high_below_air_f)
+    ]
     take_heat = plane(
         "heat_map",
         "recovery climbs",
         "compressor",
         refit.heat,
-        len(held_heat),
-        lambda c: hpf.heat_map_error(held_heat, c),
-        hpf.with_planes(base, refit.heat, None),
+        len(scored_heat),
+        lambda c: hpf.heat_map_error(scored_heat, c),
+        heat_candidate,
         hpf.MIN_HEAT_STRETCHES,
         len(found.heat),
         refit.n_heat,

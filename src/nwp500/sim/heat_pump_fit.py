@@ -1018,7 +1018,8 @@ def with_planes(
     """``c`` with the planes given, the cross terms 0 where one is, the
     span each was fitted on where it says, and the fan's step each
     fitted with the air it was fitted under
-    (``Plane.fan_below_f``)."""
+    (``Plane.fan_below_f``). ValueError where a step was fitted under
+    another air than ``c``'s, or than the other plane's."""
     if heat is not None:
         c = replace(
             c,
@@ -1048,12 +1049,15 @@ def with_planes(
             power_domain_water_f=power.water_f or c.power_domain_water_f,
         )
     for plane in (heat, power):
-        if (
-            plane is not None
-            and plane.fan_high is not None
-            and c.fan_high_below_air_f is None
-        ):
+        if plane is None or plane.fan_high is None:
+            continue
+        if c.fan_high_below_air_f is None:
             c = replace(c, fan_high_below_air_f=plane.fan_below_f)
+        elif plane.fan_below_f not in (None, c.fan_high_below_air_f):
+            raise ValueError(
+                f"a fan's step fitted under {plane.fan_below_f:g} °F "
+                f"cannot go with the fan's air {c.fan_high_below_air_f:g}"
+            )
     return c
 
 
