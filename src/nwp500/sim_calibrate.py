@@ -201,6 +201,9 @@ class Calibrated:
 
 # ── keeping the better fit ──────────────────────────────────────────
 
+#: The report's line for ``CompressorParams.fan_high_below_air_f``,
+#: which goes with the power's plane.
+FAN_AIR_TERM = "Fan's high speed under air of (°F)"
 #: The groups of terms ``keep_better`` judges, each kept or replaced
 #: whole: the terms one fit fits together.
 GROUPS = ("tank", "heat_map", "power_map", "run_on")
@@ -1300,14 +1303,10 @@ _GROUP_TERMS = {
         "Power per °F of air (W)",
         "Power per °F of water (W)",
         "Fan's high speed (W)",
+        FAN_AIR_TERM,
     ),
     "run_on": ("Run-on overshoot (°F)",),
 }
-
-
-#: The report's line for ``CompressorParams.fan_high_below_air_f``,
-#: which no group judges: it goes with a plane fitted with it.
-FAN_AIR_TERM = "Fan's high speed under air of (°F)"
 
 
 def _values(params: HeaterParams) -> dict[str, str]:
@@ -1324,6 +1323,7 @@ def _values(params: HeaterParams) -> dict[str, str]:
         _num(c.power_w_per_air_f),
         _num(c.power_w_per_water_f),
         _num(c.fan_high_w),
+        _num(c.fan_high_below_air_f),
         _num(params.controller.hp_stop_overshoot_f),
     )
     names = [n for group in _GROUP_TERMS.values() for n in group]
@@ -1565,7 +1565,9 @@ def report(done: Calibrated) -> list[Term]:
         else f"no metered climb block under {fan_air:g} °F, "
         "the fan's high speed"
     )
-    *plane_names, fan_name = _GROUP_TERMS["power_map"]
+    *plane_names, fan_name = (
+        n for n in _GROUP_TERMS["power_map"] if n != FAN_AIR_TERM
+    )
     terms += [
         Term(
             name,
@@ -1594,26 +1596,20 @@ def report(done: Calibrated) -> list[Term]:
         )
     )
     # The fan's air is fitted where the record has its speed, and goes
-    # with a plane fitted with it (``heat_pump_fit.with_planes``).
-    recorded = next(
-        (
-            p.fan_below_f
-            for p in (pump.heat, pump.power)
-            if p is not None and p.fan_recorded and p.fan_high is not None
-        ),
-        None,
-    )
+    # with the power's plane fitted with it
+    # (``heat_pump_fit.with_planes``).
+    recorded = fan_fitted and pump.power is not None and pump.power.fan_recorded
     terms.append(
         Term(
             FAN_AIR_TERM,
             _num(fan),
+            f"{pump.n_power} blocks",
             "-",
-            "-",
-            recorded is not None and recorded == fan,
-            ""
-            if recorded is not None and recorded == fan
-            else "its plane kept the base"
-            if recorded is not None
+            power_ok and recorded,
+            power_why
+            if not power_ok
+            else ""
+            if recorded
             else "the record does not have the fan at both speeds",
         )
     )

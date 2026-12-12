@@ -287,6 +287,10 @@ class TestTheFits:
         assert got[air].why == (
             "the record does not have the fan at both speeds"
         )
+        # Its plane not fitted, the air is not either.
+        got = with_fit(None, 60.0)
+        assert not got[air].fitted
+        assert got[air].why == got[name].why
         recorded = hpf.Plane(
             410.0, 1.1, 2.7, fan_high=41.0, fan_below_f=57.2, fan_recorded=True
         )

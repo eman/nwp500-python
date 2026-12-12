@@ -17,6 +17,7 @@ from nwp500.sim import default_params
 from nwp500.sim import heat_pump_fit as hpf
 from nwp500.sim.calibration import heat_pump_cycles
 from nwp500.sim.params import CompressorParams, LossParams
+from nwp500.sim.physics import heat_pump as hp
 from nwp500.sim.units import WATER_BTU_PER_GAL_F
 
 T0 = datetime(2026, 3, 2, tzinfo=UTC)
@@ -698,6 +699,23 @@ class TestTheSlopesSigns:
         share = 600.0 / float(rows.loc[under, "minutes"].sum())
         assert got.fan_high == pytest.approx(250.0 + 400.0 * share)
 
+    def test_the_heat_is_checked_at_its_cold_air(self) -> None:
+        base = replace(
+            default_params().compressor,
+            fan_high_below_air_f=None,
+            cold_air_heat_below_f=59.0,
+            cold_air_heat_btu_h=5000.0,
+        )
+        air_f, water_f = (40.0, 110.0), (70.0, 140.0)
+        # The heat less the power is under 0 from 59 °F to 59.5 at the
+        # hottest water, between the grid's 50 and 60 °F: over 0 at
+        # every other point of it, and with the step under 59 °F.
+        short = hp.evaporator_btu_h(base, 59.5, water_f[1])
+        c = replace(base, heat_btu_h=base.heat_btu_h - short)
+        assert hp.evaporator_btu_h(c, 59.0, water_f[1]) < 0.0
+        assert hp.evaporator_btu_h(c, 60.0, water_f[1]) > 0.0
+        assert "evaporator_heat_negative" in hpf.violations(c, air_f, water_f)
+
     def test_a_fans_step_goes_only_with_the_air_it_was_fitted_under(
         self,
     ) -> None:
@@ -852,6 +870,17 @@ class TestTheSlopesSigns:
             int(np.argmax(odd["air_f"].to_numpy())), "fan_recorded_high"
         ] = 1.0
         assert hpf.fan_air(odd) == got
+        # None where the air does not tell the speed: both at one air,
+        # or no air telling more of them than none does.
+        same = rows.assign(run_air_min_f=55.0)
+        assert hpf.fan_air(same) is None
+        odd = pd.DataFrame(
+            {
+                "run_air_min_f": [50.0, 60.0, 70.0, 80.0],
+                "fan_recorded_high": [0.0, 0.0, 1.0, 0.0],
+            }
+        )
+        assert hpf.fan_air(odd) is None
         # None without both speeds, or with none recorded.
         assert hpf.fan_air(rows.loc[rows["air_f"] >= 56.0]) is None
         assert hpf.fan_air(rows.loc[rows["air_f"] < 56.0]) is None

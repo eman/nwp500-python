@@ -848,7 +848,7 @@ def fit_heat_map(
     ``MIN_HEAT_STRETCHES`` and place one, and the cold air's step on
     what the plane leaves of the rest, their mean by their minutes and
     at least 0, None with no stretch there; the span is every
-    stretch's."""
+    stretch's. A stretch is in cold air by its minutes' mean."""
     if len(rows) < MIN_HEAT_STRETCHES:
         return None
     air, water, heat, minutes = _columns(
@@ -954,7 +954,8 @@ def fan_air(rows: pd.DataFrame) -> float | None:
     read as a walk reads it (a run's least air so far under it,
     ``run_air_min_f``), tells the most of them by their recorded
     speed, the lowest of several that do. None unless some ran at each
-    speed."""
+    speed, and unless that air tells more of them than no air does
+    (none at the high speed)."""
     if "run_air_min_f" not in rows.columns:
         return None
     high, air = _recorded(rows), rows["run_air_min_f"].to_numpy(dtype=float)
@@ -965,6 +966,8 @@ def fan_air(rows: pd.DataFrame) -> float | None:
     at = np.unique(air)
     between = np.round((at[:-1] + at[1:]) / 2.0, 1)
     wrong = [int(((air < t) != high).sum()) for t in between]
+    if not wrong or min(wrong) >= int(high.sum()):
+        return None
     return float(between[int(np.argmin(wrong))])
 
 
@@ -1019,13 +1022,13 @@ def violations(
     the fan runs high under (``fan_high_below_air_f``) and over, the
     high at any air (a run holds it to its end, ``heat_pump.
     fan_high_from``) when that air is over the envelope's coldest,
-    where a run can go to it; and the air just under the cold air's
-    step in the heat (``cold_air_heat_below_f``)."""
+    where a run can go to it; and the air at the cold air's step in the
+    heat (``cold_air_heat_below_f``) and just under it."""
     found: set[str] = set()
     grid = np.linspace(*air_f, CHECK_POINTS)
     cold = c.cold_air_heat_below_f
     if cold is not None and air_f[0] < cold <= air_f[1]:
-        grid = np.unique(np.append(grid, np.nextafter(cold, -math.inf)))
+        grid = np.unique([*grid, cold, np.nextafter(cold, -math.inf)])
     fan = c.fan_high_below_air_f
     speeds: list[tuple[bool, np.ndarray]] = [(False, grid)]
     if fan is not None:
