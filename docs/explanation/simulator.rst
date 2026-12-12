@@ -818,7 +818,7 @@ The fan's speed is in the record, and a calibration reads it
 rpm here, and 3,480 metered climb blocks of 10 minutes had one speed
 throughout: 485 at the high, 2,995 at the low. Told by the air alone,
 as a walk tells it (a run's least air so far under the fan's), 59.0
-degF tells 124 of them wrong and 57.2 degF tells 27 wrong, the fewest
+degF tells 124 of them wrong and 57.2 degF tells 26 wrong, the fewest
 of any air. Fitted on the blocks before the latest 711, with each
 block's speed as recorded, the power's plane and step (+41.4 W) read
 those 711 at 11.3 W RMS; with each block's speed told by 59.0 degF,

@@ -948,7 +948,7 @@ def _recorded(rows: pd.DataFrame) -> np.ndarray:
 
 def fan_air(rows: pd.DataFrame) -> float | None:
     """The air a heater's fan runs high under
-    (``CompressorParams.fan_high_below_air_f``), °F to the tenth, from
+    (``CompressorParams.fan_high_below_air_f``), °F, from
     ``Evidence.power``'s blocks whose fan's speed was recorded
     (``fan_recorded_high``): the air that,
     read as a walk reads it (a run's least air so far under it,
@@ -964,7 +964,7 @@ def fan_air(rows: pd.DataFrame) -> float | None:
     if not high.any() or high.all():
         return None
     at = np.unique(air)
-    between = np.round((at[:-1] + at[1:]) / 2.0, 1)
+    between = (at[:-1] + at[1:]) / 2.0
     wrong = [int(((air < t) != high).sum()) for t in between]
     if not wrong or min(wrong) >= int(high.sum()):
         return None

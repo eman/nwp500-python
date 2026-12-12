@@ -870,6 +870,15 @@ class TestTheSlopesSigns:
             int(np.argmax(odd["air_f"].to_numpy())), "fan_recorded_high"
         ] = 1.0
         assert hpf.fan_air(odd) == got
+        # Blocks a tenth of a degree apart are told apart.
+        close = pd.DataFrame(
+            {
+                "run_air_min_f": [56.0, 56.1, 56.2],
+                "fan_recorded_high": [1.0, 0.0, 0.0],
+            }
+        )
+        got = hpf.fan_air(close)
+        assert got is not None and 56.0 < got <= 56.1
         # None where the air does not tell the speed: both at one air,
         # or no air telling more of them than none does.
         same = rows.assign(run_air_min_f=55.0)
