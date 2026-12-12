@@ -625,6 +625,67 @@ def _climb(path: TankPath) -> tf.Coast:
     )
 
 
+class TestTheFansHighSpeed:
+    """A replayed or fitted run holds its fan's high speed from the
+    air's first minute under it to the run's end, as a forecast does."""
+
+    @staticmethod
+    def _fanned(step: float) -> tf.HeaterParams:
+        return replace(
+            TRUE,
+            compressor=replace(
+                TRUE.compressor,
+                fan_high_below_air_f=60.0,
+                fan_high_w=0.0,
+                fan_high_heat_btu_h=step,
+            ),
+        )
+
+    def test_the_replays_run_holds_it(self, record: tf.TankRecord) -> None:
+        (run,) = record.compressor
+        a = run[0]
+        run_of = tf._compressor  # pyright: ignore[reportPrivateUsage]
+        # Under 60 °F for ten minutes from half an hour in, then warm.
+        air = record.air_f.copy()
+        air[a + 30 : a + 40] = 55.0
+        cold = replace(record, air_f=air)
+        got = run_of(self._fanned(300.0), cold, run, 0)
+        assert got.fan_held
+        assert got.fan_high_at == cold.instant(a + 30)
+        warm = run_of(self._fanned(300.0), record, run, 0)
+        assert warm.fan_held and warm.fan_high_at is None
+        no_fan = replace(
+            TRUE,
+            compressor=replace(TRUE.compressor, fan_high_below_air_f=None),
+        )
+        assert run_of(no_fan, cold, run, 0).fan_high_at is None
+
+    def test_an_events_run_holds_it(self, history: History) -> None:
+        _, _, path = history
+        climb = _climb(path)
+        a = COMPRESSOR[0][0]
+        # Under 60 °F for ten minutes from half an hour in, then warm.
+        dip = replace(
+            climb,
+            air=(
+                (_at(a), AIR),
+                (_at(a + 0.5), 55.0),
+                (_at(a + 0.5) + timedelta(minutes=10), AIR),
+            ),
+        )
+
+        def last(step: float) -> float:
+            du, dl = tf.errors(self._fanned(step), None, dip)
+            return (du[-1] + dl[-1]) / 2.0
+
+        lay = S.layout(TRUE)
+        per_f = lay.layer_btu_f * lay.layers
+        # 300 BTU/h from the dip to the run's end, two and a half
+        # hours, not for its ten minutes alone.
+        added = (last(300.0) - last(0.0)) * per_f
+        assert 0.8 * 750.0 < added < 1.1 * 750.0
+
+
 class TestTheCondenser:
     def test_its_terms_round_trip(self) -> None:
         low, high = TRUE.tank.condenser_span

@@ -354,16 +354,27 @@ def _compressor(
     params: HeaterParams, record: TankRecord, run: Run, k: int
 ) -> st.Compressor:
     """The compressor run ``run`` (the ``k``-th): its hold by the time
-    off before it."""
+    off before it, and its fan at the high speed from the first minute
+    of the run with the air under
+    ``CompressorParams.fan_high_below_air_f`` to its end, as a forecast
+    holds it (``heat_pump.fan_high_from``)."""
     a, b = run
     off = float(a - record.compressor[k - 1][1]) if k > 0 else None
     hold = start_hold_min(params.compressor, off)
     on_at = record.instant(a)
+    fan = params.compressor.fan_high_below_air_f
+    under = (
+        np.flatnonzero(record.air_f[a:b] < fan)
+        if fan is not None
+        else np.empty(0, dtype=int)
+    )
     return st.Compressor(
         params=params.compressor,
         on_at=on_at,
         heats_at=on_at + timedelta(minutes=hold),
         off_at=record.instant(b),
+        fan_high_at=record.instant(a + int(under[0])) if len(under) else None,
+        fan_held=True,
     )
 
 
@@ -656,6 +667,19 @@ def _held(readings: Sequence[Reading]) -> Callable[[datetime], float]:
     return at
 
 
+def _first_under(
+    readings: Sequence[Reading], on: datetime, off: datetime, below_f: float
+) -> datetime | None:
+    """The first instant from ``on`` to before ``off`` that
+    ``readings``, each held to the next (``_held``), are under
+    ``below_f``; None if never."""
+    if _held(readings)(on) < below_f:
+        return on
+    return next(
+        (t for t, air in readings if on < t < off and air < below_f), None
+    )
+
+
 def _along(path: Sequence[tuple[datetime, float]], t: datetime) -> float:
     """``path`` at ``t``, linear between its points, its last beyond."""
     times = [p[0] for p in path]
@@ -681,6 +705,7 @@ def errors(
     d = params.draw
     end = max(coast.end, coast.observed[-1][0] + timedelta(seconds=1))
     run = coast.compressor
+    fan = params.compressor.fan_high_below_air_f
     walked = st.walk(
         lay,
         state,
@@ -695,6 +720,11 @@ def errors(
                 on_at=run[0],
                 heats_at=run[1],
                 off_at=run[2],
+                # Held to the run's end, as a forecast holds it.
+                fan_high_at=None
+                if fan is None
+                else _first_under(coast.air, run[0], run[2], fan),
+                fan_held=True,
             )
         ),
         flowing=coast.flowing,
