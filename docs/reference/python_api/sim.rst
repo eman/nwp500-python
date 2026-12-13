@@ -31,6 +31,8 @@ Entry points
 
 .. autofunction:: nwp500.sim.linearize
 
+.. autofunction:: nwp500.sim.start_wear_usd
+
 .. autofunction:: nwp500.sim.default_params
 
 .. autofunction:: nwp500.sim.recovery_as_of

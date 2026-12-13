@@ -1029,6 +1029,22 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        while that is heated back (:doc:`/explanation/recovery-speed`).
        A caller's own hold still applies.
      - Default
+   * - ``compressor.start_wear_usd``
+     - None
+     - What a compressor start costs in wear, USD. A walk counts its
+       starts (``SimulationResult.compressor_starts``, a run under way
+       at its start not counted) and prices them at this
+       (``start_wear_usd``); ``linearize`` carries it for a program to
+       charge on each start it decides. It is an installation's
+       estimate standing in for a cost no record measures: the wear one
+       start causes, and the compressor's share of the heater's, are
+       unknown. ``sim.start_wear_usd(replacement_usd, life_years,
+       starts_per_day)`` gives an upper bound, the heater's replacement
+       cost over the starts it makes in its life: an $8,000 heater
+       lasting 20 years gives $0.73 a start at 1.5 starts a day, $0.55
+       at 2 and $0.37 at 3. It is an upper bound because other things
+       than starts wear the heater. None prices no start.
+     - Installation's estimate
    * - ``controller.hp_stop_overshoot_f``
      - 0.9 degF
      - The median overshoot at the stop of 31 draw-free run-ons,

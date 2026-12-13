@@ -9,9 +9,10 @@ their offset, the horizon an ISO 8601 duration. Parsing takes a
 A result document holds what the walk answered: the path, the heating
 intervals, the writes and mode writes, the modes, the delivery
 temperature along the path, the draw windows, the reasons, the
-defaults used and when the tank is first at temperature
-(``SimulationResult.fully_heated_at``), with instants as ISO 8601
-strings and floats as they are.
+defaults used, when the tank is first at temperature
+(``SimulationResult.fully_heated_at``), the compressor's starts and
+their wear (``compressor_starts``, ``start_wear_usd``), with instants
+as ISO 8601 strings and floats as they are.
 
 The simulator's other answers (``time_to_ready``'s ``Readiness``,
 ``forecast``'s ``Forecast`` and the rest in ``DOCUMENT_KINDS``) are
@@ -130,6 +131,8 @@ def result_to_document(result: SimulationResult) -> dict[str, Any]:
         "reasons": list(result.reasons),
         "defaults_used": list(result.defaults_used),
         "fully_heated_at": _json(result.fully_heated_at),
+        "compressor_starts": _json(list(result.compressor_starts)),
+        "start_wear_usd": result.start_wear_usd,
         # Where the walk left the heater: a scenario from ``until`` takes
         # them as its state, history and settings.
         **{

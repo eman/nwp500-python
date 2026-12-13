@@ -1,0 +1,148 @@
+"""A compressor start priced as wear (``CompressorParams.start_wear_usd``)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from nwp500.sim import (
+    Commands,
+    Environment,
+    HeaterState,
+    Scenario,
+    Settings,
+    Write,
+    api,
+    codec,
+    site_example_params,
+    start_wear_usd,
+)
+from nwp500.sim.params import (
+    INSTALLATION,
+    CompressorParams,
+    HeaterParams,
+    note_of,
+    params_from_document,
+    params_to_document,
+    scope_of,
+)
+
+T0 = datetime(2026, 12, 1, 4, 0, tzinfo=UTC)
+EXAMPLE = (
+    Path(__file__).resolve().parents[1]
+    / "examples"
+    / "simulator"
+    / "scenario.json"
+)
+
+
+def _priced(params: HeaterParams, usd: float | None) -> HeaterParams:
+    return replace(
+        params, compressor=replace(params.compressor, start_wear_usd=usd)
+    )
+
+
+def _scenario(state: HeaterState, writes: tuple[Write, ...] = ()) -> Scenario:
+    return Scenario(
+        start=T0,
+        horizon=timedelta(hours=12),
+        tz="America/Los_Angeles",
+        state=state,
+        settings=Settings(setpoint_f=130.0, mode=1),
+        environment=Environment(ambient_f=65.0, inlet_f=55.0),
+        commands=Commands(writes=writes),
+    )
+
+
+@pytest.mark.parametrize(
+    ("per_day", "usd"), [(1.5, 0.73), (2.0, 0.55), (3.0, 0.37)]
+)
+def test_the_figure_from_a_replacement_cost(per_day: float, usd: float) -> None:
+    got = start_wear_usd(8000.0, 20.0, per_day)
+    assert got == pytest.approx(8000.0 / (20 * 365 * per_day))
+    assert round(got, 2) == usd
+
+
+@pytest.mark.parametrize(
+    "args", [(0.0, 20.0, 2.0), (8000.0, -1.0, 2.0), (8000.0, 20.0, 0.0)]
+)
+def test_the_figure_needs_positive_estimates(
+    args: tuple[float, float, float],
+) -> None:
+    with pytest.raises(ValueError, match="not positive"):
+        start_wear_usd(*args)
+
+
+def test_the_parameter_is_an_installations_estimate() -> None:
+    assert CompressorParams().start_wear_usd is None
+    part = CompressorParams(start_wear_usd=0.55)
+    assert scope_of(part, "start_wear_usd") is INSTALLATION
+    assert "estimate" in (note_of(part, "start_wear_usd") or "")
+    with pytest.raises(ValueError, match="start_wear_usd"):
+        CompressorParams(start_wear_usd=-0.1)
+    params = _priced(site_example_params(), 0.55)
+    back = params_from_document(params_to_document(params))
+    assert back.compressor.start_wear_usd == 0.55
+
+
+def test_a_walk_prices_the_starts_it_made() -> None:
+    params = site_example_params()
+    scenario = codec.scenario_from_document(EXAMPLE.read_text())[0]
+    unpriced = api.simulate(scenario, params)
+    starts = [
+        h.start.at
+        for h in unpriced.heating
+        if h.source == "compressor" and h.start.cause != "running"
+    ]
+    assert starts
+    assert unpriced.compressor_starts == tuple(starts)
+    assert unpriced.start_wear_usd is None
+    priced = api.simulate(scenario, _priced(params, 0.55))
+    assert priced.compressor_starts == unpriced.compressor_starts
+    assert priced.start_wear_usd == pytest.approx(0.55 * len(starts))
+    # Pricing changes nothing else.
+    assert priced.points == unpriced.points
+    assert priced.input_wh == unpriced.input_wh
+    doc = codec.result_to_document(priced)
+    assert doc["start_wear_usd"] == pytest.approx(0.55 * len(starts))
+    assert doc["compressor_starts"] == [t.isoformat() for t in starts]
+    assert codec.result_to_document(unpriced)["start_wear_usd"] is None
+
+
+def test_a_run_under_way_at_the_start_is_not_a_start() -> None:
+    """The run under way stopped by a write and started again by
+    another: one start, the second."""
+    params = _priced(site_example_params(), 0.5)
+    again = T0 + timedelta(hours=2)
+    got = api.simulate(
+        _scenario(
+            HeaterState(upper_f=118.0, lower_f=100.0, compressor_running=True),
+            (
+                Write(at=T0 + timedelta(minutes=30), mode=6),
+                Write(at=again, mode=1),
+            ),
+        ),
+        params,
+    )
+    causes = [(h.source, h.start.cause) for h in got.heating]
+    assert causes[0] == ("compressor", "running")
+    assert ("compressor", "write") in causes
+    assert got.compressor_starts == tuple(
+        h.start.at
+        for h in got.heating
+        if h.source == "compressor" and h.start.cause == "write"
+    )
+    assert len(got.compressor_starts) == 1
+    assert got.compressor_starts[0] >= again
+    assert got.start_wear_usd == pytest.approx(0.5)
+
+
+def test_linearize_carries_the_figure() -> None:
+    state = HeaterState(upper_f=124.0, lower_f=112.0)
+    params = site_example_params()
+    assert api.linearize(_scenario(state), params).start_wear_usd is None
+    priced = api.linearize(_scenario(state), _priced(params, 0.55))
+    assert priced.start_wear_usd == 0.55
