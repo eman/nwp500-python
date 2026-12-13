@@ -380,7 +380,12 @@ Entry points
    each a function of the tank at its start: what heats over a step,
    the draws and the flows are the walk's, whatever the tank. Each
    step walked again from the walk's layers is the walk's next point
-   exactly. Heat added in a slot is walked through those steps with the
+   exactly. A step with a slot's edge or a read inside it is walked
+   as two, the tank walked to the cut: the terms are around the walk so
+   cut, which on the example scenario's 48 hours stays within 0.06 °F
+   of the walk in every layer with 5-minute slots, and 0.02 °F with
+   15-minute slots.
+   Heat added in a slot is walked through those steps with the
    heater's runs held as walked; the heater does not answer it, so a
    chosen program is walked again and the terms taken again around it.
    A slope is the walk of 0.01 kWh added, not a sum of each layer's:

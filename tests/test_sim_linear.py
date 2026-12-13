@@ -102,9 +102,10 @@ def test_the_walks_steps_are_the_walk(params: HeaterParams) -> None:
     r, walk = _walk(_example(), params)
     assert len(r.simulation.running) == len(r.simulation.points)
     assert any(x is not None for x in r.simulation.running)
-    for k, op in enumerate(walk.ops):
-        got = op(walk.tanks[k])[0].layers_f
-        assert got == pytest.approx(walk.tanks[k + 1].layers_f, abs=1e-9)
+    points = r.simulation.points
+    assert len(walk.tanks) == len(points)
+    for tank, point in zip(walk.tanks, points, strict=True):
+        assert tank.layers_f == pytest.approx(point.layers_f, abs=1e-9)
     # The steps stay out of the result's document.
     doc = codec.result_to_document(r)
     assert "running" not in doc and "running" not in doc["points"][0]
@@ -249,9 +250,14 @@ def test_a_step_crossing_a_slots_edge_is_shared(params: HeaterParams) -> None:
     before = [i for i, x in enumerate(every.slots) if x.end <= read.at]
     assert all(every.slots[i].loss_kwh > 0.0 for i in before)
     assert all(read.d_top_f["upper_element"][i] > 0.0 for i in before)
-    # Two halves of a ten-minute slot lose what it does.
+    # Two halves of a ten-minute slot lose what it does, the second
+    # from the tank cooled over the first.
     assert every.slots[0].loss_kwh + every.slots[1].loss_kwh == pytest.approx(
-        tens.slots[0].loss_kwh
+        tens.slots[0].loss_kwh, rel=1e-3
+    )
+    assert every.slots[1].heat_kwh_total < every.slots[0].heat_kwh_total
+    assert every.slots[1].heat_kwh_total == pytest.approx(
+        every.slots[0].heat_kwh_total - every.slots[0].loss_kwh, abs=1e-6
     )
 
 
@@ -277,6 +283,31 @@ def test_a_read_inside_a_step_walks_to_it(params: HeaterParams) -> None:
     i = int((at - T0) / timedelta(minutes=5)) - 1
     assert read.d_top_f["upper_element"][i] > 0.0
     assert read.d_top_f["upper_element"][i + 1] == 0.0
+    # In a ten-minute slot, the read five minutes in has half its heat
+    # (the two chains cut at other instants before it, apart by a few
+    # thousandths of a degree).
+    whole = api.linearize(
+        s,
+        params,
+        result=got.result,
+        sources=("upper_element",),
+        reads=[at],
+        breakpoints_kwh=(1.0,),
+    )
+    halves = api.linearize(
+        s,
+        params,
+        result=got.result,
+        slot=timedelta(minutes=5),
+        sources=("upper_element",),
+        reads=[at],
+        breakpoints_kwh=(0.5,),
+    )
+    assert whole.reads[0].response_top_f["upper_element"][i // 2] == (
+        pytest.approx(
+            halves.reads[0].response_top_f["upper_element"][i], abs=0.01
+        )
+    )
 
 
 def test_a_window_open_at_the_start_is_read_there(params: HeaterParams) -> None:

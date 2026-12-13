@@ -764,10 +764,9 @@ def linearize(
     where the tangent is one-sided or flat (a window the walk has run
     out by). The heat goes in evenly over the slot's steps, as its
     source puts it in, and is walked through the walk's own steps with
-    the heater's runs held as walked (``sim.linear``). A step crossing a
-    slot's edge is shared between the slots by its time; a read inside
-    a step is the step walked to it, and a window open at the walk's
-    start is read there.
+    the heater's runs held as walked (``sim.linear``). The walk's steps
+    are cut at each slot's edge and each read, the tank walked to the
+    cut, and a window open at the walk's start is read there.
 
     Each slope, and each breakpoint, is a walk from each slot to the
     last read, for each source: a longer ``slot`` bounds the cost."""

@@ -25,7 +25,7 @@ or flat, as at a window the walk has run out by.
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -145,14 +145,11 @@ def _index(times: Sequence[datetime], at: datetime) -> int:
 class _Walk:
     """A walk as steps: its tanks, each step as a function of the tank
     (``ops[k]`` from ``tanks[k]`` to ``tanks[k + 1]``), and the
-    seconds each spans."""
+    instants they start at."""
 
     tanks: list[st.TankState]
     ops: list[_Op]
     times: list[datetime]
-    #: Step ``k`` cut at an instant inside it, as the walk would have
-    #: cut it there.
-    cut: Callable[[int, datetime], _Op]
 
     @classmethod
     def of(
@@ -160,34 +157,45 @@ class _Walk:
         result: SimulationResult,
         physics: TankPhysics,
         draws: Sequence[tuple[datetime, float, bool]],
+        cuts: Sequence[datetime] = (),
     ) -> _Walk:
         """``result``'s steps on ``physics``: each from a point to the
         next under what heated the tank there, the draws at an instant
-        taken by the first step from it."""
+        taken by the first step from it, and a step with one of
+        ``cuts`` inside it walked as two, the tank between them walked
+        to it. The tanks are the steps walked in turn from the walk's
+        first: the walk's own, where nothing is cut, and on a chain
+        with a step cut, the chain's."""
         sim = result.simulation
         points = sim.points
         if len(sim.running) != len(points):
             raise ValueError(
                 "the result does not carry its steps: walk it with api.simulate"
             )
-        tanks: list[st.TankState] = []
-        for p in points:
-            if p.layers_f is None:
-                raise ValueError("the walk's points carry no layers")
-            tanks.append(st.TankState(tuple(p.layers_f)))
-
-        def step(k: int, end: datetime) -> _Op:
-            a = points[k].at
+        if any(p.layers_f is None for p in points):
+            raise ValueError("the walk's points carry no layers")
+        marks = sorted(set(cuts))
+        tanks = [st.TankState(tuple(points[0].layers_f or ()))]
+        ops: list[_Op] = []
+        times: list[datetime] = []
+        for k in range(len(points) - 1):
+            a, b = points[k].at, points[k + 1].at
             first = k == 0 or points[k - 1].at != a
-            return physics.step(
-                a,
-                end,
-                sim.running[k + 1] or Running(),
-                draws if first else (),
-            )
-
-        ops = [step(k, points[k + 1].at) for k in range(len(points) - 1)]
-        return cls(tanks, ops, [p.at for p in points], step)
+            running = sim.running[k + 1] or Running()
+            inside = marks[bisect_right(marks, a) : bisect_left(marks, b)]
+            ends = [a, *inside, b]
+            for j in range(len(ends) - 1):
+                op = physics.step(
+                    ends[j],
+                    ends[j + 1],
+                    running,
+                    draws if first and j == 0 else (),
+                )
+                times.append(ends[j])
+                ops.append(op)
+                tanks.append(op(tanks[-1])[0])
+        times.append(points[-1].at)
+        return cls(tanks, ops, times)
 
 
 def linearize(
@@ -212,7 +220,27 @@ def linearize(
         raise ValueError(f"sources are some of {SOURCES}: {list(sources)}")
     srcs = tuple(dict.fromkeys(sources))
     lay = physics.layout
-    walk = _Walk.of(result, physics, draws)
+    instants = (
+        [max(w.start, result.start) for w in result.windows]
+        if reads is None
+        else list(reads)
+    )
+    for at in instants:
+        if not result.start <= at <= result.until:
+            raise ValueError(
+                f"a read at {at.isoformat()} is outside the walk "
+                f"({result.start.isoformat()} to {result.until.isoformat()})"
+            )
+    # The slots; the walk's steps cut at their edges and at the reads,
+    # so each step is in one slot and each read at a step's start.
+    edges: list[tuple[datetime, datetime]] = []
+    t = result.start
+    while t < result.until:
+        edges.append((t, min(t + slot, result.until)))
+        t += slot
+    walk = _Walk.of(
+        result, physics, draws, [a for a, _ in edges] + list(instants)
+    )
     times = walk.times
     n = len(walk.ops)
     d = params.draw
@@ -230,104 +258,60 @@ def linearize(
         )
         return gal, mixed.layers_f[-1]
 
-    # The slots, and the steps over each: a step crossing a slot's edge
-    # is shared between the slots by its time.
-    edges: list[tuple[datetime, datetime]] = []
-    t = result.start
-    while t < result.until:
-        edges.append((t, min(t + slot, result.until)))
-        t += slot
-    over: list[dict[int, float]] = [{} for _ in edges]
+    # The steps starting in each slot, each's share of the slot's heat
+    # by the time it spans.
+    steps: list[list[int]] = [[] for _ in edges]
     for k in range(n):
-        a, b = times[k], times[k + 1]
-        if b <= a:
-            continue
-        i = max(0, int((a - result.start) / slot))
-        while i < len(edges) and edges[i][0] < b:
-            lo, hi = max(a, edges[i][0]), min(b, edges[i][1])
-            if hi > lo:
-                over[i][k] = (hi - lo) / (b - a)
-            i += 1
+        i = int((times[k] - result.start) / slot)
+        if 0 <= i < len(edges):
+            steps[i].append(k)
     shares: list[dict[int, float]] = []
-    for part in over:
-        seconds = {
-            k: share * (times[k + 1] - times[k]).total_seconds()
-            for k, share in part.items()
-        }
-        total = sum(seconds.values())
-        shares.append({k: x / total for k, x in seconds.items()})
+    for ks in steps:
+        span = {k: (times[k + 1] - times[k]).total_seconds() for k in ks}
+        total = sum(span.values())
+        shares.append(
+            {k: x / total for k, x in span.items() if x > 0.0}
+            if total > 0.0
+            else {}
+        )
 
-    instants = (
-        [max(w.start, result.start) for w in result.windows]
-        if reads is None
-        else list(reads)
-    )
-    for at in instants:
-        if not result.start <= at <= result.until:
-            raise ValueError(
-                f"a read at {at.isoformat()} is outside the walk "
-                f"({result.start.isoformat()} to {result.until.isoformat()})"
-            )
-    # Each read on the path's element in force there, or inside a step:
-    # that step cut at it.
-    at_index: list[int] = []
-    cuts: dict[int, _Op] = {}
-    for r, at in enumerate(instants):
-        k = _index(times, at)
-        at_index.append(k)
-        if times[k] != at:
-            cuts[r] = walk.cut(k, at)
-
-    def tank_at(r: int, state: st.TankState) -> st.TankState:
-        """Read ``r``'s tank from the one at its element."""
-        cut = cuts.get(r)
-        return state if cut is None else cut(state)[0]
-
+    at_index = [_index(times, at) for at in instants]
     inlets = [inlet_on(at) for at in instants]
     walked = [
-        read(tank_at(r, walk.tanks[k]), inlets[r])
-        for r, k in enumerate(at_index)
+        read(walk.tanks[k], f) for k, f in zip(at_index, inlets, strict=True)
     ]
-    # Read at the element they stand on, or inside the step from it.
-    at_element: dict[int, list[int]] = {}
-    in_step: dict[int, list[int]] = {}
+    by_index: dict[int, list[int]] = {}
     for r, k in enumerate(at_index):
-        (in_step if r in cuts else at_element).setdefault(k, []).append(r)
-    last = max(
-        (k + 1 if r in cuts else k for r, k in enumerate(at_index)),
-        default=0,
-    )
+        by_index.setdefault(k, []).append(r)
+    last = max(at_index, default=0)
 
     def added(i: int, source: str, kwh: float) -> list[tuple[float, float]]:
         """The reads walked with ``kwh`` added by ``source`` in slot
-        ``i``: a read before the slot's first step as walked."""
+        ``i``: a read at or before the slot's first step as walked."""
         got = list(walked)
         share = shares[i]
         if kwh == 0.0 or not share:
             return got
-        k0 = min(share)
+        k0 = steps[i][0]
         state = walk.tanks[k0]
         for k in range(k0, last):
             part = share.get(k)
             if part is not None:
                 state = inject(lay, state, source, kwh * part * _BTU_PER_KWH)
-            for r in in_step.get(k, ()):
-                got[r] = read(tank_at(r, state), inlets[r])
             state = walk.ops[k](state)[0]
-            for r in at_element.get(k + 1, ()):
+            for r in by_index.get(k + 1, ()):
                 got[r] = read(state, inlets[r])
         return got
 
     slot_terms: list[SlotTerms] = []
-    for (start, end), part in zip(edges, over, strict=True):
-        ks = sorted(part)
+    for (start, end), ks in zip(edges, steps, strict=True):
         x = walk.tanks[ks[0] if ks else max(_index(times, start), 0)]
         hours = (end - start).total_seconds() / 3600.0
         air = _within(physics.ambient.at(start), lay.map_air_f)
         water = _within(st.condenser_water_f(lay, x), lay.map_water_f)
         loss = 0.0
         for k in ks:
-            loss += part[k] * walk.ops[k](walk.tanks[k])[1].loss_btu
+            loss += walk.ops[k](walk.tanks[k])[1].loss_btu
         heat: dict[str, float] = {}
         taken: dict[str, float] = {}
         dloss: dict[str, float] = {}
@@ -346,9 +330,9 @@ def linearize(
             # The slot walked with the probe's heat in at its start.
             state = inject(lay, x, s, PROBE_KWH * _BTU_PER_KWH)
             more = 0.0
-            for k in range(ks[0], ks[-1] + 1) if ks else ():
+            for k in ks:
                 state, books = walk.ops[k](state)
-                more += part.get(k, 0.0) * books.loss_btu
+                more += books.loss_btu
             dloss[s] = (more - loss) / _BTU_PER_KWH / PROBE_KWH
         slot_terms.append(
             SlotTerms(
