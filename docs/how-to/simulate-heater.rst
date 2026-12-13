@@ -1080,6 +1080,65 @@ mean over their variance, below, is 1 for a right spread:
 The members carry the issue's means as it publishes them: the evening's
 gap is the forecast's.
 
+Take linear terms for an optimizer
+==================================
+
+A caller choosing a heater program by linear or mixed-integer
+programming over slots (when the heat pump runs, holds off or is
+powered off) needs the tank's response to heat as terms that agree
+with ``simulate``. ``sim.linearize`` takes them around a walk:
+
+.. code-block:: python
+
+   from datetime import timedelta
+
+   walk = sim.simulate(scenario, params)
+   terms = sim.linearize(
+       scenario,
+       params,
+       result=walk,
+       slot=timedelta(minutes=30),
+       sources=("compressor",),
+       breakpoints_kwh=(-2.0, 0.0, 2.0, 4.0, 8.0),
+   )
+   for slot in terms.slots:
+       print(slot.start, slot.heat_kwh["compressor"],
+             slot.input_kwh["compressor"], slot.loss_kwh)
+   for read in terms.reads:  # each draw window's start
+       print(read.at, read.deliverable_gal, read.top_f)
+       gal = read.response_gal["compressor"]  # [slot][breakpoint]
+       slope = read.d_deliverable_gal["compressor"]  # per slot, gal/kWh
+
+For each slot:
+
+- ``heat_kwh`` and ``input_kwh``: what each source puts in and takes
+  running the whole slot, the compressor's map read at the slot's air
+  and the condenser's water as the walk reads them, an element its
+  rating;
+- ``loss_kwh``: the walk's standby loss over the slot, and
+  ``dloss_dheat`` its change per kWh more in the tank at the slot's
+  start, by source (heat at the top is lost faster than the
+  condenser's at the bottom);
+- ``heat_kwh_total``: the tank's heat at the slot's start.
+
+For each read (``reads``, else each draw window's start): the
+deliverable gallons and the water leaving the top as walked, their
+slope for heat added by each source in each slot before the read, and,
+with ``breakpoints_kwh``, the two walked with that heat added (less
+than 0, withheld) in that slot. Build piecewise-linear terms from the
+breakpoints: the slope is the walk of 0.01 kWh, and where the heat
+stays under the line in the tank's cold bottom, or the window has run
+out, it is 0 though a few kWh would deliver. Heat added in a slot is
+walked with the heater's runs held as walked, so walk the program the
+solver chooses with ``simulate`` and take the terms again around it.
+
+The sources are ``compressor``, ``upper_element`` and
+``lower_element``. Each slope, and each breakpoint, is a walk from each
+slot to the last read for each source: on a 48 h walk with 10-minute
+slots, the compressor's slopes cost about six walks; a longer ``slot``,
+or fewer sources and breakpoints, costs less.
+
+
 Ask when the tank will be hot
 =============================
 

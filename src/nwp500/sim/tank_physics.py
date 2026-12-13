@@ -77,25 +77,6 @@ Stop = Callable[[float, float], bool]
 RECOVERY_BOUND = timedelta(hours=16)
 
 
-@dataclass(frozen=True)
-class Point:
-    """A state on the path: the probes, and the physics' state when it
-    gave one. ``input_wh`` is the compressor's electricity over the
-    interval ending here: 0.0 while it is off and on a segment's first
-    element; None where it could not be priced."""
-
-    at: datetime
-    upper_f: float
-    lower_f: float
-    input_wh: float | None = 0.0
-    #: The elements' electricity over the same interval.
-    element_wh: float = 0.0
-    #: The physics' state here, whose observation ``upper_f`` and
-    #: ``lower_f`` are; None where the engine made the point, when the
-    #: engine estimates one from the probes.
-    state: TankState | None = field(default=None, compare=False)
-
-
 @dataclass(frozen=True, kw_only=True)
 class CompressorRun:
     """The compressor on from ``on_at``, heating from ``heats_at`` (its
@@ -138,6 +119,29 @@ class Running:
     compressor: CompressorRun | None = None
     elements: tuple[ElementRun, ...] = ()
     credited: bool = True
+
+
+@dataclass(frozen=True)
+class Point:
+    """A state on the path: the probes, and the physics' state when it
+    gave one. ``input_wh`` is the compressor's electricity over the
+    interval ending here: 0.0 while it is off and on a segment's first
+    element; None where it could not be priced."""
+
+    at: datetime
+    upper_f: float
+    lower_f: float
+    input_wh: float | None = 0.0
+    #: The elements' electricity over the same interval.
+    element_wh: float = 0.0
+    #: The physics' state here, whose observation ``upper_f`` and
+    #: ``lower_f`` are; None where the engine made the point, when the
+    #: engine estimates one from the probes.
+    state: TankState | None = field(default=None, compare=False)
+    #: What heated the tank over the walk's step ending here
+    #: (``TankPhysics.step``); None on a walk's first point and on the
+    #: tank just after a draw.
+    running: Running | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -563,6 +567,7 @@ class TankPhysics:
                     0.0 if b is None else b.compressor_wh,
                     0.0 if b is None else b.element_wh,
                     state=s,
+                    running=running if k else None,
                 )
             )
         drawn = {at: after for at, _, after in walked.drops}
@@ -613,6 +618,36 @@ class TankPhysics:
             reasons=reasons,
             heating_h=books.compressor_heat_h,
             heating_mean_f_h=books.compressor_mean_f_h,
+        )
+
+    def step(
+        self,
+        start: datetime,
+        end: datetime,
+        running: Running = Running(),
+        draws: Sequence[Delivered] = (),
+    ) -> Callable[[st.TankState], tuple[st.TankState, st.Books]]:
+        """One of ``advance``'s steps, from ``start`` to ``end`` under
+        ``running``, as a function of the tank at ``start``: the draws
+        there taken first (all of them, with ``start`` equal to
+        ``end``). For a caller walking the same step from many tanks
+        (``sim.linear``)."""
+        return st.step_of(
+            self.layout,
+            start,
+            end,
+            air_f=self.ambient.at,
+            heating=self._heating(running),
+            flowing=self._flows(start, end),
+            draws=[
+                st.Delivered(
+                    at=t, gal=g, inflow_f=self.inlet_at(t), undiluted=u
+                )
+                for t, g, u in (draws if self.draws_on else ())
+                if t == start
+            ],
+            valve=self.valve,
+            undiluted_share=self.undiluted_share,
         )
 
     def heating_reasons(

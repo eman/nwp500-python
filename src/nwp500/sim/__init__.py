@@ -31,6 +31,7 @@ from nwp500.sim.api import (
     deliverable_along,
     element_mode,
     forecast,
+    linearize,
     next_recovery,
     readiness,
     recovery,
@@ -71,6 +72,7 @@ from nwp500.sim.inputs import (
     VacationCommand,
     Write,
 )
+from nwp500.sim.linear import Linearization, ReadTerms, SlotTerms
 from nwp500.sim.margins import StartMargin, start_margins
 from nwp500.sim.params import (
     CirculationParams,
@@ -118,6 +120,7 @@ __all__ = (
     "HeaterState",
     "Heating",
     "History",
+    "Linearization",
     "Loads",
     "ModeReady",
     "PowerCommand",
@@ -126,6 +129,7 @@ __all__ = (
     "ReadinessParams",
     "ActiveCycle",
     "Forecast",
+    "ReadTerms",
     "RecoveryResult",
     "ReservationEntry",
     "RunningStart",
@@ -134,6 +138,7 @@ __all__ = (
     "Settings",
     "ShowersReady",
     "SimulationResult",
+    "SlotTerms",
     "StartMargin",
     "TouPeriod",
     "Trace",
@@ -145,6 +150,7 @@ __all__ = (
     "element_mode",
     "active_cycle",
     "forecast",
+    "linearize",
     "next_recovery",
     "readiness",
     "recovery",

@@ -344,6 +344,13 @@ class Simulation:
     #: The heater where the walk ended, for a walk from there to go on
     #: from (``simulate(resume=...)``).
     resume: Resume | None = field(default=None, compare=False)
+    #: What heated the tank over the step ending at each of ``points``
+    #: (``tank_physics.Running``), for a caller walking those steps
+    #: again (``sim.linear``): None at the path's first point and on
+    #: the tank just after a draw.
+    running: list[Running | None] = field(
+        default_factory=list, compare=False, repr=False
+    )
 
     @property
     def starts(self) -> list[Start]:
@@ -735,6 +742,9 @@ class _Engine:
         self.draws = sorted(d for d in draws if start <= d[0] < until)
         self.withheld = sorted(withheld_windows)
         self.path: list[PathPoint] = [self._mark(running)]
+        #: What heated the tank over the step ending at each of
+        #: ``path``'s points (``Simulation.running``).
+        self.ran: list[Running | None] = [None]
         self.heating: list[HeatingInterval] = carried
         #: Instants the path must carry an element at, exactly (the
         #: forecast's draw windows): not the feature's events, only stops.
@@ -1190,6 +1200,7 @@ class _Engine:
             # one instant later on are a draw's step, before and after.
             if p.at < self.path[-1].at or (k == 0 and p.at == self.path[-1].at):
                 continue
+            self.ran.append(p.running)
             self.path.append(
                 PathPoint(
                     p.at,
@@ -1536,6 +1547,7 @@ class _Engine:
     def _step_point(self) -> None:
         """The state just after a draw, at the draw's instant, so the
         path shows the step rather than a slide into it."""
+        self.ran.append(None)
         self.path.append(self._mark(True))
 
     # ── entries, raw writes and the heater's mode events ──
@@ -1724,6 +1736,7 @@ class _Engine:
             self.reached,
             self.drops,
             resume,
+            self.ran,
         )
 
     def _begin_walk(self) -> None:
@@ -1952,6 +1965,7 @@ class _Engine:
         """The draws at this instant, taken here: the path has the tank
         before and after."""
         self._draw_now()
+        self.ran.append(None)
         self.path.append(self._mark(self.element is not None))
 
     def _coast_to(self, at: datetime, ahead: Stretch | None = None) -> None:

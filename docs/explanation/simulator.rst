@@ -373,6 +373,35 @@ Entry points
    within 0.81 °F of the standing one's (108 Wh); 12 h, 5.7 °F (201 Wh);
    36 h, 0.20 °F.
 
+``linearize(scenario, params, ...)``
+   "What would heat added here or there do to the windows?": a walk's
+   linear terms over slots, for a caller choosing a heater program by
+   linear or mixed-integer programming. A walk is a chain of steps,
+   each a function of the tank at its start: what heats over a step,
+   the draws and the flows are the walk's, whatever the tank. Each
+   step walked again from the walk's layers is the walk's next point
+   exactly. Heat added in a slot is walked through those steps with the
+   heater's runs held as walked; the heater does not answer it, so a
+   chosen program is walked again and the terms taken again around it.
+   A slope is the walk of 0.01 kWh added, not a sum of each layer's:
+   heat under a mixed block of layers spreads through all of it, so how
+   the tank moves depends on where the heat goes, and on the example
+   scenario a sum of the layers' own slopes put the top's at 2.4 to 3.3
+   times its walk.
+
+   Measured on ``site_example_params()`` (2026-12-13): a night powered
+   off from 20:00, 15 gal drawn at 21:00, the tank at 124 and 112 °F,
+   read at a 07:00 window, against ``simulate`` walked again with a
+   heat-pump run written in. The slope of the deliverable gallons at
+   the window was 0 for an hour's run before it and one at 22:00: the
+   condenser's heat stays in the cold water under the line. A run of 10
+   to 30 minutes (0.24 to 0.73 kWh) left the window at the 25.0 gal of
+   the night without it, and an hour's (1.41 kWh) at 42.1 gal from
+   22:00 and 49.0 from 06:00. The response at the run's heat matched
+   the walk in all eight but one, 26.3 gal against 25.0 for 30 minutes
+   from 22:00, the response spreading the heat over its hour and the
+   run putting it in its first half. The top's water did not move.
+
 ``standby`` with ``settings`` also says when the heater would start
 itself on the coast and why; every walk with draws says when a draw
 would fall outside the range the draw terms were fitted over

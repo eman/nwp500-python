@@ -82,6 +82,8 @@ from nwp500.sim.inputs import (
     Settings,
     Write,
 )
+from nwp500.sim.linear import Linearization
+from nwp500.sim.linear import linearize as _linearize
 from nwp500.sim.margins import start_margins
 from nwp500.sim.params import HeaterParams
 from nwp500.sim.physics.element import BASE_REASONS, HeaterMode
@@ -729,6 +731,68 @@ def simulate(
         commands_until=commands_until,
         active_step=active_step,
     )[0]
+
+
+def linearize(
+    scenario: Scenario,
+    params: HeaterParams,
+    *,
+    result: SimulationResult | None = None,
+    slot: timedelta = timedelta(minutes=10),
+    sources: Sequence[str] = ("compressor",),
+    reads: Sequence[datetime] | None = None,
+    breakpoints_kwh: Sequence[float] = (),
+) -> Linearization:
+    """The linear terms of ``scenario``'s walk on ``params``, for a
+    caller choosing a heater program by linear or mixed-integer
+    programming over ``slot``-long slots from its start (the last may
+    be shorter): ``result``, the walk ``simulate`` made of them with
+    any of its options, else one walked here with none.
+
+    For each slot (``Linearization.slots``): what each of ``sources``
+    (``linear.SOURCES``: ``compressor``, ``upper_element``,
+    ``lower_element``) puts in and takes running the whole slot, the
+    walk's standby loss over it and that loss's change per kWh more in
+    the tank, by source, and the tank's heat at its start.
+
+    For each read instant, ``reads`` or the start of each of the
+    scenario's draw windows (``Linearization.reads``): the deliverable
+    gallons and the water leaving the top as walked, their change for
+    each kWh added by each source in each slot before it, and, for each
+    of ``breakpoints_kwh`` (kWh added, less than 0 withheld), the two
+    walked with that heat added in that slot: piecewise-linear terms,
+    where the tangent is one-sided or flat (a window the walk has run
+    out by). The heat goes in evenly over the slot's steps, as its
+    source puts it in, and is walked through the walk's own steps with
+    the heater's runs held as walked (``sim.linear``).
+
+    Each slope, and each breakpoint, is a walk from each slot to the
+    last read, for each source: a longer ``slot`` bounds the cost."""
+    if result is None:
+        result = simulate(scenario, params)
+    if (result.start, result.until) != (scenario.start, scenario.until):
+        raise ValueError("the result is not the scenario's walk")
+    physics = _physics(
+        params,
+        scenario.environment,
+        scenario.start,
+        scenario.until,
+        draws_on=bool(scenario.loads.draws),
+        model=None,
+        defaults=[],
+        circulation=Circulation.of(scenario.loads, params),
+    )
+    return _linearize(
+        result,
+        physics,
+        params,
+        _pieces(scenario.loads.draws, params),
+        lambda at: _inlet_f(scenario, params, at),
+        slot=slot,
+        sources=sources,
+        reads=reads,
+        breakpoints_kwh=breakpoints_kwh,
+    )
 
 
 @dataclass(frozen=True)

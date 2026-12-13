@@ -1582,6 +1582,37 @@ def walk(
     )
 
 
+def step_of(
+    lay: Layout,
+    start: datetime,
+    end: datetime,
+    *,
+    air_f: Callable[[datetime], float],
+    heating: Heating = Heating(),
+    flowing: Sequence[Flowing] = (),
+    draws: Sequence[Delivered] = (),
+    valve: tuple[float, float] = NO_VALVE,
+    undiluted_share: float = 0.0,
+) -> Callable[[TankState], tuple[TankState, Books]]:
+    """One of ``walk``'s steps, from ``start`` to ``end``, as a
+    function of the tank at ``start``: the draws at ``start`` taken
+    first, then the step, with ``end`` equal to ``start`` the draws
+    alone. A step's span is the walk's, whatever the tank (``walk``), so
+    a walk is these functions in turn."""
+    w = _Walk(
+        lay,
+        air_f,
+        heating,
+        tuple(flowing),
+        tuple(d for d in draws if d.at == start),
+        valve,
+        undiluted_share,
+    )
+    if end == start:
+        return lambda state: w.drawn(start, state)
+    return lambda state: _step(w, start, end, state)
+
+
 def _step(
     w: _Walk,
     a: datetime,
