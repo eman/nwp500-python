@@ -168,6 +168,13 @@ class SimulationResult:
     end_state: HeaterState | None = None
     end_history: History | None = None
     end_settings: Settings | None = None
+    #: What a compressor start costs in wear, USD, as the walk's
+    #: parameters gave it (``CompressorParams.start_wear_usd``); None:
+    #: the starts are not priced.
+    wear_per_start_usd: float | None = None
+    #: Whether a run under way at ``start`` started there
+    #: (``simulate``'s ``running_starts``, not a walk's end resumed).
+    running_started: bool = False
 
     @property
     def points(self) -> list[PathPoint]:
@@ -207,6 +214,27 @@ class SimulationResult:
                 return None
             total += h.input_wh
         return total
+
+    @property
+    def compressor_starts(self) -> tuple[datetime, ...]:
+        """When the walk started the compressor: each compressor
+        interval's start within the walk, but a run under way at its
+        start (``running``, or a walk's run resumed) unless it started
+        there (``running_started``)."""
+        return tuple(
+            h.start.at
+            for h in self.simulation.heating
+            if h.source == "compressor"
+            and h.start.at >= self.start
+            and (h.start.cause != "running" or self.running_started)
+        )
+
+    @property
+    def start_wear_usd(self) -> float | None:
+        """The wear of the walk's compressor starts, USD: their count
+        times ``wear_per_start_usd``. None when that is."""
+        per = self.wear_per_start_usd
+        return None if per is None else per * len(self.compressor_starts)
 
     @property
     def heatings(self) -> tuple[Heating, ...]:

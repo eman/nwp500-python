@@ -105,6 +105,10 @@ class Linearization:
     breakpoints_kwh: tuple[float, ...]
     slots: tuple[SlotTerms, ...]
     reads: tuple[ReadTerms, ...]
+    #: What a compressor start costs in wear, USD
+    #: (``CompressorParams.start_wear_usd``), for a program to charge on
+    #: each start it decides; None: not priced.
+    start_wear_usd: float | None
     #: The walk they were taken around.
     result: SimulationResult = field(repr=False, compare=False)
 
@@ -404,5 +408,6 @@ def linearize(
         breakpoints_kwh=points_kwh,
         slots=tuple(slot_terms),
         reads=tuple(out),
+        start_wear_usd=params.compressor.start_wear_usd,
         result=result,
     )

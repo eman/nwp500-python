@@ -5,6 +5,22 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **A compressor start priced as wear.** ``CompressorParams.start_wear_usd``
+  is what a start costs in wear, an installation's estimate standing in
+  for a cost no record measures (default None: not priced).
+  ``sim.start_wear_usd(replacement_usd, life_years, starts_per_day)``
+  derives an upper bound, the heater's replacement cost over the starts
+  it makes in its life ($0.55 for an $8,000 heater lasting 20 years at 2
+  starts a day). A walk's result gives its compressor starts
+  (``compressor_starts``, a run under way at its start or resumed
+  from a walk's end not counted, unless it starts there) and
+  their wear (``start_wear_usd``), in its document too; the ``simulate``
+  command prints them under the energy; ``linearize`` carries the
+  figure (``Linearization.start_wear_usd``).
+
 Version 9.16.0 (2026-12-13)
 ===========================
 

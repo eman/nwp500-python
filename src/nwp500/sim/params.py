@@ -107,10 +107,37 @@ _MAINS = (
     "probe's long draws over 2026-09-19..26; the defaults for another "
     "installation take the rating test's 58 degF"
 )
+_START_WEAR = (
+    "an installation's estimate of a start's wear, not measured: at most "
+    "the heater's replacement cost over the starts it makes in its life "
+    "(start_wear_usd)"
+)
 _CLIMATE = (
     "one installation's outdoor air, the monthly means of a weather "
     "station's readings over 2025-11..2026-10"
 )
+
+
+def start_wear_usd(
+    replacement_usd: float, life_years: float, starts_per_day: float
+) -> float:
+    """A compressor start's wear, USD, from an installation's estimates:
+    the heater's replacement cost spread over the starts it makes in its
+    life, ``replacement_usd / (life_years × 365 × starts_per_day)``.
+
+    The wear one start causes cannot be measured, nor the compressor's
+    share of the heater's. The figure is an upper bound standing in for
+    it: things other than starts wear the heater too. An $8,000 heater
+    lasting 20 years at 2 starts a day gives $0.55 a start
+    (``CompressorParams.start_wear_usd``)."""
+    for name, value in (
+        ("replacement_usd", replacement_usd),
+        ("life_years", life_years),
+        ("starts_per_day", starts_per_day),
+    ):
+        if not (math.isfinite(value) and value > 0.0):
+            raise ValueError(f"{name} is not positive: {value}")
+    return replacement_usd / (life_years * 365.0 * starts_per_day)
 
 
 def _p(
@@ -493,6 +520,14 @@ class CompressorParams:
     start_hold_min: tuple[float, ...] = field(
         default=(0.0, 0.0, 0.0, 0.0, 0.0), metadata=_p(DEFAULT, "min")
     )
+    #: What a compressor start costs in wear, USD: an installation's
+    #: estimate standing in for a cost no record measures
+    #: (``start_wear_usd`` derives one from the heater's replacement
+    #: cost). A walk prices its starts with it
+    #: (``SimulationResult.start_wear_usd``). None prices none.
+    start_wear_usd: float | None = field(
+        default=None, metadata=_p(DEFAULT, "USD", INSTALLATION, _START_WEAR)
+    )
 
     def __post_init__(self) -> None:
         # A document carries the ranges and the bands as lists.
@@ -533,6 +568,11 @@ class CompressorParams:
             raise ValueError("start_hold_after_min is not positive, ascending")
         if any(v < 0.0 for v in self.start_hold_min):
             raise ValueError("start_hold_min is negative")
+        wear = self.start_wear_usd
+        if wear is not None:
+            object.__setattr__(self, "start_wear_usd", float(wear))
+            if not (math.isfinite(wear) and wear >= 0.0):
+                raise ValueError("start_wear_usd is not a cost, >= 0")
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -570,6 +570,16 @@ What a result holds:
    When the tank is first at temperature within the walk: the end of
    the first heating that ends at temperature, or None. The result
    document carries it as ``fully_heated_at``.
+``result.compressor_starts`` and ``result.start_wear_usd``
+   When the walk started the compressor (a run under way at its start,
+   or resumed from a walk's end, is not a start; one given as starting
+   there, ``running_starts``, is), and their wear: their count times
+   ``CompressorParams.start_wear_usd``, None when that is not set. The
+   figure is your estimate; ``sim.start_wear_usd`` derives one from the
+   heater's replacement cost, its life in years and its starts a day
+   (:doc:`/reference/simulator-inputs`). A caller weighing programs
+   adds it to each one's electricity, so a program with an extra start
+   must save more than its wear. The result document carries both.
 ``result.points``
    The tank along the walk, in degF: ``upper_f``, ``lower_f``, the
    setpoint, the mode, and whether it is heating. ``sa.path(result)``
@@ -1131,6 +1141,10 @@ stays under the line in the tank's cold bottom, or the window has run
 out, it is 0 though a few kWh would deliver. Heat added in a slot is
 walked with the heater's runs held as walked, so walk the program the
 solver chooses with ``simulate`` and take the terms again around it.
+
+With ``CompressorParams.start_wear_usd`` set, ``terms.start_wear_usd``
+is the wear of a start, for the program to charge on each start it
+decides (a binary start variable per slot, for one).
 
 The sources are ``compressor``, ``upper_element`` and
 ``lower_element``. Each slope, and each breakpoint, is a walk from each

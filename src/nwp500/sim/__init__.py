@@ -78,6 +78,7 @@ from nwp500.sim.params import (
     CirculationParams,
     HeaterParams,
     ReadinessParams,
+    start_wear_usd,
 )
 from nwp500.sim.ready import (
     BathReady,
@@ -157,6 +158,7 @@ __all__ = (
     "recovery_cop",
     "running_start",
     "simulate",
+    "start_wear_usd",
     "Step",
     "Walker",
     "site_example_params",
