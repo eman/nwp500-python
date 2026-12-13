@@ -5,6 +5,28 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **Linear terms around a walk.** ``sim.linearize(scenario, params)``
+  gives a walk's terms over slots for a caller choosing a heater program
+  by linear or mixed-integer programming: for each slot, what each
+  source (``compressor``, ``upper_element``, ``lower_element``) puts in
+  and takes, the walk's standby loss and its change per kWh by source,
+  and the tank's heat; for each read (each draw window's start by
+  default), the deliverable gallons and the water leaving the top, their
+  slope for heat added by each source in each slot, and, at
+  ``breakpoints_kwh``, the two walked with that heat added or withheld.
+  Heat is walked through the walk's own steps with the heater's runs
+  held as walked (``sim.linear``): each step walked again from the
+  walk's layers is the walk's next point exactly. A walk's result now
+  carries what heated the tank over each step
+  (``Simulation.running``). On ``site_example_params()``, a night
+  powered off, an hour's heat-pump run (1.41 kWh) before a 07:00 window
+  took it from 25.0 to 49.0 gal in a walk written with the run, and the
+  response at that heat gave 49.0; the slope there is 0, the heat
+  staying under the line in the cold bottom.
+
 Version 9.15.4 (2026-12-12)
 ===========================
 

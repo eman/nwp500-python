@@ -29,6 +29,8 @@ Entry points
 
 .. autofunction:: nwp500.sim.element_mode
 
+.. autofunction:: nwp500.sim.linearize
+
 .. autofunction:: nwp500.sim.default_params
 
 .. autofunction:: nwp500.sim.recovery_as_of
@@ -201,6 +203,10 @@ Hot water and calibration
       energy_saver_off_deficit, upper_start_edge, snapshots, recoveries, quiet_windows,
       busy_intervals, DRAW_LEAD,
       heat_pump_cycles, HeatPumpCycle, water_in_use
+
+.. automodule:: nwp500.sim.linear
+   :members: Linearization, SlotTerms, ReadTerms, SOURCES, PROBE_KWH,
+      inject
 
 .. automodule:: nwp500.sim.heat_pump_fit
    :members: recovery_frame, start_holds, run_ons, RunOnFit, climb_heat,
