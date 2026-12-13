@@ -1030,11 +1030,15 @@ def _mode_write_starts(
     close, the upper zone 18.7 °F above the setpoint and the lower
     20.9 °F under it, started nothing (2026-09-21 04:00 UTC). A
     power-on (``afresh``) is judged as a write out of an element mode:
-    the heater keeps no held lower trigger across it. Three power-ons
-    into ``heat_pump`` at a 120.2 °F setpoint, the upper zone above it
-    in two, started the compressor in the same second with the lower
-    zone 6.5 °F short and not at 2.0 or 1.6 °F short (2026-12-04 and
-    05). The thin cases are flagged."""
+    the heater keeps no held lower trigger across it, and with the
+    lower zone less short, into ``heat_pump`` it starts as a setpoint
+    write does, on the upper zone short at all. Outside a window,
+    power-ons with the upper zone 1.44 and 1.80 °F short started it
+    31 s later, the lower zone 1.62 and 1.26 °F short (2026-12-10 01:30
+    and 12-12 21:51 UTC), and one at the setpoint started it once in
+    two (2026-09-24). The two that started nothing with the lower zone
+    1.6 and 2.0 °F short were inside a window (2026-12-04 and 05). The
+    thin cases are flagged."""
     if s.disabled or mode not in COMPRESSOR_MODES:
         return False
     p = s.params
@@ -1047,9 +1051,10 @@ def _mode_write_starts(
     if lower_short and (short > 0.0 or previous in ELEMENT_MODES or afresh):
         return True
     if afresh and mode == HEAT_PUMP:
-        if note and s.sp - s.lower > p.power_on_no_start_seen_f:
+        starts = short > 0.0
+        if note and not starts and s.sp - s.lower > p.power_on_no_start_seen_f:
             s.note("write_start_uncertain")
-        return short > p.mode_write_starts_f
+        return starts
     if mode == HEAT_PUMP:
         if short <= p.mode_write_starts_f and note:
             s.note("write_start_uncertain")

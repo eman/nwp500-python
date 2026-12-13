@@ -5,6 +5,22 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **A power-on into Heat Pump starts the compressor with the upper zone
+  short at all.** With the lower zone less than
+  ``mode_write_lower_starts_f`` short, a power-on was judged as a mode
+  write out of Energy Saver, starting the compressor only with the upper
+  zone more than ``mode_write_starts_f`` (2.0 °F) short. It starts as a
+  setpoint write does: outside a TOU window, two power-ons with the upper
+  zone 1.44 and 1.80 °F short and the lower 1.62 and 1.26 °F short
+  started it 31 s later (2026-12-10 and 12-12), where the walk had them
+  start nothing. The two power-ons the old rule rested on, which started
+  nothing with the lower zone 2.0 and 1.6 °F short, were inside a window,
+  where a power-on is judged as a write there is
+  (``window_write_starts_f``).
+
 Version 9.15.3 (2026-12-12)
 ===========================
 
