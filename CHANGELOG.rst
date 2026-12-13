@@ -15,7 +15,8 @@ Added
   derives an upper bound, the heater's replacement cost over the starts
   it makes in its life ($0.55 for an $8,000 heater lasting 20 years at 2
   starts a day). A walk's result gives its compressor starts
-  (``compressor_starts``, a run under way at its start not counted) and
+  (``compressor_starts``, a run under way at its start or resumed
+  from a walk's end not counted, unless it starts there) and
   their wear (``start_wear_usd``), in its document too; the ``simulate``
   command prints them under the energy; ``linearize`` carries the
   figure (``Linearization.start_wear_usd``).

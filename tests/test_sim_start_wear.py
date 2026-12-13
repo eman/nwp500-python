@@ -51,7 +51,7 @@ def _scenario(state: HeaterState, writes: tuple[Write, ...] = ()) -> Scenario:
         horizon=timedelta(hours=12),
         tz="America/Los_Angeles",
         state=state,
-        settings=Settings(setpoint_f=130.0, mode=1),
+        settings=Settings(setpoint_f=130.0, mode=1, hp_lower_on_f=105.0),
         environment=Environment(ambient_f=65.0, inlet_f=55.0),
         commands=Commands(writes=writes),
     )
@@ -138,6 +138,48 @@ def test_a_run_under_way_at_the_start_is_not_a_start() -> None:
     assert len(got.compressor_starts) == 1
     assert got.compressor_starts[0] >= again
     assert got.start_wear_usd == pytest.approx(0.5)
+
+
+def test_a_run_started_at_the_walks_start_is_a_start() -> None:
+    params = _priced(site_example_params(), 0.5)
+    state = HeaterState(upper_f=118.0, lower_f=100.0, compressor_running=True)
+    scenario = _scenario(state)
+    under_way = api.simulate(scenario, params)
+    assert under_way.compressor_starts == ()
+    started = api.simulate(scenario, params, running_starts=True)
+    assert started.heating[0].start.cause == "running"
+    assert started.compressor_starts == (T0,)
+    assert started.start_wear_usd == pytest.approx(0.5)
+    # As ``running_start`` gives it for a run started at the walk's start.
+    given = api.running_start(scenario, params, T0)
+    assert given.running_starts
+    assert api.simulate(
+        scenario, params, **given.kwargs()
+    ).compressor_starts == (T0,)
+
+
+def test_a_walk_resumed_does_not_start_its_run_again() -> None:
+    params = _priced(site_example_params(), 0.5)
+    first = api.simulate(
+        _scenario(HeaterState(upper_f=118.0, lower_f=100.0)).model_copy(
+            update={"horizon": timedelta(minutes=30)}
+        ),
+        params,
+    )
+    assert first.compressor_starts == (T0,)
+    assert first.end_state is not None and first.end_state.compressor_running
+    assert first.end_history is not None and first.end_settings is not None
+    then = _scenario(first.end_state).model_copy(
+        update={
+            "start": first.until,
+            "history": first.end_history,
+            "settings": first.end_settings,
+        }
+    )
+    second = api.simulate(then, params)
+    assert second.heating[0].start.at == T0
+    assert second.compressor_starts == ()
+    assert second.start_wear_usd == 0.0
 
 
 def test_linearize_carries_the_figure() -> None:

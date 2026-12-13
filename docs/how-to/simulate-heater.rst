@@ -571,8 +571,9 @@ What a result holds:
    the first heating that ends at temperature, or None. The result
    document carries it as ``fully_heated_at``.
 ``result.compressor_starts`` and ``result.start_wear_usd``
-   When the walk started the compressor (a run under way at its start
-   is not a start), and their wear: their count times
+   When the walk started the compressor (a run under way at its start,
+   or resumed from a walk's end, is not a start; one given as starting
+   there, ``running_starts``, is), and their wear: their count times
    ``CompressorParams.start_wear_usd``, None when that is not set. The
    figure is your estimate; ``sim.start_wear_usd`` derives one from the
    heater's replacement cost, its life in years and its starts a day

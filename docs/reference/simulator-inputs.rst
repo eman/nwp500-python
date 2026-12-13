@@ -1033,7 +1033,8 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
      - None
      - What a compressor start costs in wear, USD. A walk counts its
        starts (``SimulationResult.compressor_starts``, a run under way
-       at its start not counted) and prices them at this
+       at its start or resumed from a walk's end not counted, unless
+       it starts there) and prices them at this
        (``start_wear_usd``); ``linearize`` carries it for a program to
        charge on each start it decides. It is an installation's
        estimate standing in for a cost no record measures: the wear one

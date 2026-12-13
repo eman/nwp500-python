@@ -172,6 +172,9 @@ class SimulationResult:
     #: parameters gave it (``CompressorParams.start_wear_usd``); None:
     #: the starts are not priced.
     wear_per_start_usd: float | None = None
+    #: Whether a run under way at ``start`` started there
+    #: (``simulate``'s ``running_starts``, not a walk's end resumed).
+    running_started: bool = False
 
     @property
     def points(self) -> list[PathPoint]:
@@ -215,12 +218,15 @@ class SimulationResult:
     @property
     def compressor_starts(self) -> tuple[datetime, ...]:
         """When the walk started the compressor: each compressor
-        interval's start, but a run under way at the walk's start
-        (``running``)."""
+        interval's start within the walk, but a run under way at its
+        start (``running``, or a walk's run resumed) unless it started
+        there (``running_started``)."""
         return tuple(
             h.start.at
             for h in self.simulation.heating
-            if h.source == "compressor" and h.start.cause != "running"
+            if h.source == "compressor"
+            and h.start.at >= self.start
+            and (h.start.cause != "running" or self.running_started)
         )
 
     @property
