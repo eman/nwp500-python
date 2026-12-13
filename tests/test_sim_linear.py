@@ -235,6 +235,67 @@ def test_a_run_added_is_its_response(params: HeaterParams) -> None:
     assert read.d_deliverable_gal["compressor"][i] == pytest.approx(0.0)
 
 
+def test_a_step_crossing_a_slots_edge_is_shared(params: HeaterParams) -> None:
+    """Five-minute slots on a night's ten-minute steps: each slot has its
+    share of the loss, and its heat reaches the read."""
+    s = _night()
+    every = api.linearize(
+        s, params, slot=timedelta(minutes=5), sources=("upper_element",)
+    )
+    tens = api.linearize(
+        s, params, result=every.result, sources=("upper_element",)
+    )
+    (read,) = every.reads
+    before = [i for i, x in enumerate(every.slots) if x.end <= read.at]
+    assert all(every.slots[i].loss_kwh > 0.0 for i in before)
+    assert all(read.d_top_f["upper_element"][i] > 0.0 for i in before)
+    # Two halves of a ten-minute slot lose what it does.
+    assert every.slots[0].loss_kwh + every.slots[1].loss_kwh == pytest.approx(
+        tens.slots[0].loss_kwh
+    )
+
+
+def test_a_read_inside_a_step_walks_to_it(params: HeaterParams) -> None:
+    """A read five minutes into a ten-minute step is the tank walked to
+    it, not the step's start, and heat added before it reaches it."""
+    s = _night()
+    at = T0 + timedelta(hours=2, minutes=5)
+    got = api.linearize(
+        s,
+        params,
+        slot=timedelta(minutes=5),
+        sources=("upper_element",),
+        reads=[at],
+    )
+    (read,) = got.reads
+    points = got.result.simulation.points
+    assert at not in [p.at for p in points]
+    before = [p for p in points if p.at < at][-1]
+    after = next(p for p in points if p.at > at)
+    assert after.layers_f is not None and before.layers_f is not None
+    assert after.layers_f[-1] < read.top_f < before.layers_f[-1]
+    i = int((at - T0) / timedelta(minutes=5)) - 1
+    assert read.d_top_f["upper_element"][i] > 0.0
+    assert read.d_top_f["upper_element"][i + 1] == 0.0
+
+
+def test_a_window_open_at_the_start_is_read_there(params: HeaterParams) -> None:
+    s = _night().model_copy(
+        update={
+            "loads": Loads(
+                windows=(
+                    DrawWindow(
+                        start=T0 - timedelta(minutes=10),
+                        end=T0 + timedelta(minutes=20),
+                    ),
+                )
+            )
+        }
+    )
+    (read,) = api.linearize(s, params).reads
+    assert read.at == T0
+
+
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
