@@ -387,10 +387,16 @@ Pump, it starts the compressor with the lower zone
 ``mode_write_lower_starts_f`` (3.6 °F) or more short of the setpoint,
 whatever the upper zone, as a write out of an element mode does: the
 lower trigger the heater held while on is not held across a power-on.
-Three device power-ons at a 120.2 °F setpoint started the compressor in
-the same second with the lower zone 6.5 °F short, and nothing with it
-2.0 or 1.6 °F short; between ``power_on_no_start_seen_f`` (2.0 °F) and
-3.6 °F short, ``reasons`` says ``write_start_uncertain``. While it is off, a
+A device power-on at a 120.2 °F setpoint started the compressor in the
+same second with the lower zone 6.5 °F short. With the lower zone less
+short it starts as a setpoint write does, on the upper zone short at
+all: outside a TOU window power-ons 1.44 and 1.80 °F short there
+started it 31 s later, and inside a window a power-on is judged as a
+write there is (``window_write_starts_f``), as two with the lower zone
+2.0 and 1.6 °F short started nothing. With the upper zone at or above
+the setpoint and the lower zone between ``power_on_no_start_seen_f``
+(2.0 °F) and 3.6 °F short, ``reasons`` says ``write_start_uncertain``.
+While it is off, a
 TOU window's opening drops no mode, and a mode write held in a window is
 withdrawn. A start at the Power Off's instant does not run. The entry is
 in ``writes`` with ``mode`` ``power_off`` and no setpoint, and in

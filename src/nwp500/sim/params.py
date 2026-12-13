@@ -831,11 +831,15 @@ class ControllerParams:
     39 started); the simulation holds no rule for a write out of
     Vacation, and out of Power Off it turns the heater on, an entry's or
     a direct write's (``controller``), judged as a write out of an
-    element mode: three power-ons into ``heat_pump`` at a 120.2 °F
-    setpoint started the compressor in the same second with the lower
-    zone 6.5 °F short and the upper zone 3.4 °F above the setpoint, and
-    nothing with the lower zone 2.0 or 1.6 °F short (2026-12-04 and
-    05; ``power_on_no_start_seen_f``). Inside
+    element mode: a power-on into ``heat_pump`` at a 120.2 °F setpoint
+    started the compressor in the same second with the lower zone
+    6.5 °F short and the upper zone 3.4 °F above the setpoint
+    (2026-12-04). With the lower zone less short it starts as a setpoint
+    write does, on the upper zone short at all: 1.44 and 1.80 °F short
+    started it 31 s later (2026-12-10 01:30 and 12-12 21:51 UTC), and
+    the two that started nothing with the lower zone 2.0 and 1.6 °F
+    short were inside a TOU window (2026-12-04 01:17 and 12-05 00:49;
+    ``power_on_no_start_seen_f``). Inside
     a TOU window a mode is held (``controller``); the heater's own drop
     to ``heat_pump`` there is judged as a setpoint write is.
     """
@@ -857,7 +861,7 @@ class ControllerParams:
         default=4.0, metadata=_p(MEASURED, "°F")
     )
     #: A mode write into ``heat_pump`` starts it with the upper zone
-    #: more than this short.
+    #: more than this short (a power-on, with it short at all).
     mode_write_starts_f: float = field(default=2.0, metadata=_p(MEASURED, "°F"))
     #: A mode write into a compressor mode starts it with the lower zone
     #: this much or more short: out of an element mode whatever the
@@ -867,10 +871,11 @@ class ControllerParams:
     )
     #: The most the lower zone was short of the setpoint at a power-on
     #: into ``heat_pump`` that started nothing, °F (2026-12-04 01:17
-    #: UTC). A power-on starts the compressor with the lower zone
-    #: ``mode_write_lower_starts_f`` or more short (one start, 6.5 °F
-    #: short); between the two, nothing has been seen, and the walk
-    #: says ``write_start_uncertain``.
+    #: UTC, the upper zone above the setpoint). A power-on starts the
+    #: compressor with the lower zone ``mode_write_lower_starts_f`` or
+    #: more short (one start, 6.5 °F short); between the two, with the
+    #: upper zone at or above the setpoint, nothing has been seen, and
+    #: the walk says ``write_start_uncertain``.
     power_on_no_start_seen_f: float = field(
         default=2.0, metadata=_p(MEASURED, "°F")
     )

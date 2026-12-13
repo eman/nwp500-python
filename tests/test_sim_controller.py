@@ -361,8 +361,8 @@ class TestTheCompressor:
         [
             (123.6, 113.7, True, False),
             (129.0, 118.2, False, False),
-            (118.2, 118.6, False, False),
-            (118.1, 118.6, True, False),
+            (118.2, 118.6, True, False),
+            (120.2, 118.6, False, False),
             (126.0, 117.4, False, True),
             (134.2, 100.0, True, False),
         ],
@@ -374,10 +374,12 @@ class TestTheCompressor:
         """Turned on in ``heat_pump``, the heater keeps no held lower
         trigger: the lower zone ``mode_write_lower_starts_f`` or more
         short starts the compressor, whatever the upper zone, as a write
-        out of an element mode does. Three device power-ons at a 120.2 °F
-        setpoint: 6.5 °F short started in the same second, 2.0 and 1.6 °F
-        short did not (2026-12-04 and 05). Between 2.0 and 3.6 °F nothing
-        has been seen."""
+        out of an element mode does: at a 120.2 °F setpoint 6.5 °F short
+        started in the same second (2026-12-04). Less short, the upper
+        zone short at all starts it, as a setpoint write: 1.44 and
+        1.80 °F short did (2026-12-10 and 12). With the upper zone at or
+        above the setpoint and the lower zone between 2.0 and 3.6 °F
+        short nothing has been seen."""
         ev = (
             EntryFires(
                 at=T0,
@@ -397,7 +399,7 @@ class TestTheCompressor:
 
     @pytest.mark.parametrize(
         ("upper", "lower", "starts"),
-        [(118.2, 118.6, False), (129.0, 118.2, False), (123.6, 113.7, True)],
+        [(120.2, 118.6, False), (129.0, 118.2, False), (123.6, 113.7, True)],
     )
     @pytest.mark.parametrize("before", [140.9, 110.0])
     def test_a_power_on_decides_over_its_entrys_setpoint(
@@ -419,6 +421,23 @@ class TestTheCompressor:
         assert on.setpoint_f == 120.2
         assert (on.compressor.pending is not None) is starts
         assert "write_start_uncertain" not in notes(acts)
+
+    def test_a_power_on_inside_a_window_is_judged_as_a_write_there(
+        self,
+    ) -> None:
+        """Inside a TOU window a power-on into ``heat_pump`` starts the
+        compressor only with the upper zone more than
+        ``window_write_starts_f`` short: 2.34 °F short with the lower
+        zone 1.80 short started nothing (2026-12-05 00:49 UTC), where the
+        same tank outside a window starts it."""
+        tank_ = tank(117.86, 118.4)
+        ev = EntryFires(at=T0, tank=tank_, setpoint_f=120.2, mode="heat_pump")
+        inside = settings(windows=[(at(-10), at(300))], powered_off=True)
+        on, acts = step(fresh(setpoint=120.2), ev, inside)
+        assert on.compressor.pending is None
+        assert "write_start_uncertain" in notes(acts)
+        on, _ = step(fresh(setpoint=120.2), ev, settings(powered_off=True))
+        assert on.compressor.pending is not None
 
     def test_a_power_on_held_in_a_window_leaves_the_setpoint_to_judge(
         self,
