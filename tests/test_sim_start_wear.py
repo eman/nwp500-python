@@ -1,4 +1,5 @@
-"""A compressor start priced as wear (``CompressorParams.start_wear_usd``)."""
+"""Starts priced as wear (``CompressorParams.start_wear_usd``,
+``ElementParams.start_wear_usd``)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import pytest
 
 from nwp500.sim import (
     Commands,
+    ElementStart,
     Environment,
     HeaterState,
     Scenario,
@@ -23,6 +25,7 @@ from nwp500.sim import (
 from nwp500.sim.params import (
     INSTALLATION,
     CompressorParams,
+    ElementParams,
     HeaterParams,
     note_of,
     params_from_document,
@@ -188,3 +191,114 @@ def test_linearize_carries_the_figure() -> None:
     assert api.linearize(_scenario(state), params).start_wear_usd is None
     priced = api.linearize(_scenario(state), _priced(params, 0.55))
     assert priced.start_wear_usd == 0.55
+
+
+def _element_priced(params: HeaterParams, usd: float | None) -> HeaterParams:
+    return replace(params, element=replace(params.element, start_wear_usd=usd))
+
+
+def _electric(state: HeaterState) -> Scenario:
+    scenario = _scenario(state)
+    return scenario.model_copy(
+        update={"settings": scenario.settings.model_copy(update={"mode": 2})}
+    )
+
+
+def test_the_element_parameter_is_an_installations_estimate() -> None:
+    assert ElementParams().start_wear_usd is None
+    part = ElementParams(start_wear_usd=0.55)
+    assert scope_of(part, "start_wear_usd") is INSTALLATION
+    assert "estimate" in (note_of(part, "start_wear_usd") or "")
+    with pytest.raises(ValueError, match="start_wear_usd"):
+        ElementParams(start_wear_usd=-0.1)
+    params = _element_priced(site_example_params(), 0.55)
+    back = params_from_document(params_to_document(params))
+    assert back.element.start_wear_usd == 0.55
+
+
+def test_a_walk_prices_its_element_starts() -> None:
+    scenario = _electric(HeaterState(upper_f=110.0, lower_f=95.0))
+    unpriced = api.simulate(scenario, site_example_params())
+    starts = tuple(
+        ElementStart(h.start.at, h.zone)
+        for h in unpriced.heating
+        if h.source == "element" and h.zone is not None
+    )
+    assert {e.zone for e in starts} == {"upper", "lower"}
+    assert unpriced.element_starts == starts
+    assert unpriced.compressor_starts == ()
+    assert unpriced.start_wear_usd is None
+    elements = api.simulate(
+        scenario, _element_priced(site_example_params(), 0.55)
+    )
+    assert elements.start_wear_usd == pytest.approx(0.55 * len(starts))
+    # The compressor priced alone prices no element start.
+    compressor = api.simulate(scenario, _priced(site_example_params(), 0.55))
+    assert compressor.start_wear_usd == 0.0
+    doc = codec.result_to_document(elements)
+    assert doc["element_starts"] == [
+        {"at": e.at.isoformat(), "zone": e.zone} for e in starts
+    ]
+    assert doc["start_wear_usd"] == pytest.approx(0.55 * len(starts))
+
+
+def test_both_sources_priced_add() -> None:
+    params = _element_priced(_priced(site_example_params(), 0.5), 0.25)
+    scenario = _scenario(HeaterState(upper_f=110.0, lower_f=95.0))
+    hybrid = scenario.model_copy(
+        update={"settings": scenario.settings.model_copy(update={"mode": 4})}
+    )
+    got = api.simulate(hybrid, params)
+    assert got.compressor_starts and got.element_starts
+    assert got.start_wear_usd == pytest.approx(
+        0.5 * len(got.compressor_starts) + 0.25 * len(got.element_starts)
+    )
+
+
+def test_an_element_under_way_at_the_start_is_not_a_start() -> None:
+    params = _element_priced(site_example_params(), 0.5)
+    state = HeaterState(upper_f=110.0, lower_f=95.0, element_running=True)
+    got = api.simulate(_electric(state), params)
+    first = got.heating[0]
+    assert (first.source, first.start.cause) == ("element", "running")
+    assert first.start.at not in {e.at for e in got.element_starts}
+    assert got.start_wear_usd == pytest.approx(0.5 * len(got.element_starts))
+
+
+def test_a_walk_resumed_does_not_start_its_element_again() -> None:
+    params = _element_priced(site_example_params(), 0.5)
+    first = api.simulate(
+        _electric(HeaterState(upper_f=110.0, lower_f=95.0)).model_copy(
+            update={"horizon": timedelta(minutes=5)}
+        ),
+        params,
+    )
+    assert [e.zone for e in first.element_starts] == ["upper"]
+    assert first.end_state is not None and first.end_state.element_running
+    assert first.end_history is not None and first.end_settings is not None
+    then = _electric(first.end_state).model_copy(
+        update={
+            "start": first.until,
+            "history": first.end_history,
+            "settings": first.end_settings,
+        }
+    )
+    second = api.simulate(then, params)
+    carried = second.heating[0]
+    assert (carried.source, carried.zone) == ("element", "upper")
+    assert carried.start.at == T0
+    assert all(e.at >= first.until for e in second.element_starts)
+    assert second.start_wear_usd == pytest.approx(
+        0.5 * len(second.element_starts)
+    )
+
+
+def test_linearize_carries_the_element_figure() -> None:
+    state = HeaterState(upper_f=124.0, lower_f=112.0)
+    params = site_example_params()
+    assert (
+        api.linearize(_scenario(state), params).element_start_wear_usd is None
+    )
+    priced = api.linearize(_scenario(state), _element_priced(params, 0.55))
+    assert priced.element_start_wear_usd == 0.55
+    assert priced.start_wear_usd is None

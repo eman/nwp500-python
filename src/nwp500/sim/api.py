@@ -1009,6 +1009,7 @@ def _simulate(
         ),
         draw_out_of_domain_at=out_of_domain_at,
         wear_per_start_usd=params.compressor.start_wear_usd,
+        element_wear_per_start_usd=params.element.start_wear_usd,
         running_started=running_starts and s.state.resume is None,
         margins=start_margins(
             sim.points,

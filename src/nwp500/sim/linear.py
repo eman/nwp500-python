@@ -109,6 +109,8 @@ class Linearization:
     #: (``CompressorParams.start_wear_usd``), for a program to charge on
     #: each start it decides; None: not priced.
     start_wear_usd: float | None
+    #: The same for an element start (``ElementParams.start_wear_usd``).
+    element_start_wear_usd: float | None
     #: The walk they were taken around.
     result: SimulationResult = field(repr=False, compare=False)
 
@@ -409,5 +411,6 @@ def linearize(
         slots=tuple(slot_terms),
         reads=tuple(out),
         start_wear_usd=params.compressor.start_wear_usd,
+        element_start_wear_usd=params.element.start_wear_usd,
         result=result,
     )

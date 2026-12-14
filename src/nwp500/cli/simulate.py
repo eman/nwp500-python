@@ -504,10 +504,10 @@ def print_table(
     console.print(
         f"Energy: compressor {_wh(compressor)} Wh, element {_wh(element)} Wh"
     )
-    starts = len(result.compressor_starts)
     wear = result.start_wear_usd
     console.print(
-        f"Compressor starts: {starts}"
+        f"Compressor starts: {len(result.compressor_starts)}, "
+        f"element starts: {len(result.element_starts)}"
         + ("" if wear is None else f", wear ${wear:.2f}")
     )
 
