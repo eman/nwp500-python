@@ -9,7 +9,7 @@ it gave from one it was assumed.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from nwp500.sim.controller import StopReason
 from nwp500.sim.delivery import DrawWindowResult
@@ -127,6 +127,14 @@ def fully_heated_at(simulation: Simulation) -> datetime | None:
 
 
 @dataclass(frozen=True)
+class ElementStart:
+    """An element's start in a walk (``SimulationResult.element_starts``)."""
+
+    at: datetime
+    zone: Literal["upper", "lower"]
+
+
+@dataclass(frozen=True)
 class SimulationResult:
     """A scenario walked from its start to its end."""
 
@@ -172,6 +180,8 @@ class SimulationResult:
     #: parameters gave it (``CompressorParams.start_wear_usd``); None:
     #: the starts are not priced.
     wear_per_start_usd: float | None = None
+    #: The same for an element start (``ElementParams.start_wear_usd``).
+    element_wear_per_start_usd: float | None = None
     #: Whether a run under way at ``start`` started there
     #: (``simulate``'s ``running_starts``, not a walk's end resumed).
     running_started: bool = False
@@ -230,11 +240,31 @@ class SimulationResult:
         )
 
     @property
+    def element_starts(self) -> tuple[ElementStart, ...]:
+        """When the walk started an element, and which: each element
+        interval's start within the walk, but a run under way at its
+        start (``running``, or a walk's run resumed)."""
+        return tuple(
+            ElementStart(h.start.at, zone)
+            for h in self.simulation.heating
+            if (zone := h.zone) is not None
+            and h.start.at >= self.start
+            and h.start.cause != "running"
+        )
+
+    @property
     def start_wear_usd(self) -> float | None:
-        """The wear of the walk's compressor starts, USD: their count
-        times ``wear_per_start_usd``. None when that is."""
-        per = self.wear_per_start_usd
-        return None if per is None else per * len(self.compressor_starts)
+        """The wear of the walk's starts, USD: the compressor's times
+        ``wear_per_start_usd`` and the elements' times
+        ``element_wear_per_start_usd``, an unpriced source's none. None
+        when neither is priced."""
+        compressor = self.wear_per_start_usd
+        element = self.element_wear_per_start_usd
+        if compressor is None and element is None:
+            return None
+        return (compressor or 0.0) * len(self.compressor_starts) + (
+            element or 0.0
+        ) * len(self.element_starts)
 
     @property
     def heatings(self) -> tuple[Heating, ...]:

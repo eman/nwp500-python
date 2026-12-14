@@ -5,6 +5,20 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **An element start priced as wear.** ``ElementParams.start_wear_usd``
+  is what an element start costs in wear, an installation's estimate
+  like ``CompressorParams.start_wear_usd`` (default None: not priced).
+  A walk's result gives its element starts with the element
+  (``element_starts``, counted as the compressor's are), and
+  ``start_wear_usd`` now adds their wear to the compressor's when
+  ``ElementParams.start_wear_usd`` is set; the result document carries
+  ``element_starts``. The ``simulate`` command prints the element
+  starts; ``linearize`` carries the figure
+  (``Linearization.element_start_wear_usd``).
+
 Version 9.16.1 (2026-12-13)
 ===========================
 

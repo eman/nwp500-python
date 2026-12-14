@@ -129,7 +129,8 @@ def start_wear_usd(
     share of the heater's. The figure is an upper bound standing in for
     it: things other than starts wear the heater too. An $8,000 heater
     lasting 20 years at 2 starts a day gives $0.55 a start
-    (``CompressorParams.start_wear_usd``)."""
+    (``CompressorParams.start_wear_usd``). The same figure may price an
+    element's start (``ElementParams.start_wear_usd``)."""
     for name, value in (
         ("replacement_usd", replacement_usd),
         ("life_years", life_years),
@@ -1205,12 +1206,24 @@ class ElementParams:
     #: 2.16, 1.98 and 2.16, each to 0.18-0.54 °F over the setpoint; an
     #: Electric run of 0.18, 1.80; High Demand's 2.34, 2.34.
     upper_dead_time_min: float = field(default=1.21, metadata=_p(FITTED, "min"))
+    #: What an element start costs in wear, USD: an installation's
+    #: estimate, as ``CompressorParams.start_wear_usd`` is the
+    #: compressor's. A walk prices its element starts with it
+    #: (``SimulationResult.start_wear_usd``). None prices none.
+    start_wear_usd: float | None = field(
+        default=None, metadata=_p(DEFAULT, "USD", INSTALLATION, _START_WEAR)
+    )
 
     def __post_init__(self) -> None:
         """An off point at or past the entry threshold would have the
         element stop before it starts: every entry run would be charged
         nothing and credited a coast.  A negative dead time would lift
         the zone before the element is on."""
+        wear = self.start_wear_usd
+        if wear is not None:
+            object.__setattr__(self, "start_wear_usd", float(wear))
+            if not (math.isfinite(wear) and wear >= 0.0):
+                raise ValueError("start_wear_usd is not a cost, >= 0")
         dead = self.upper_dead_time_min
         if not (math.isfinite(dead) and dead >= 0.0):
             raise ValueError(

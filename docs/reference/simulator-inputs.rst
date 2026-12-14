@@ -1046,6 +1046,15 @@ the one seen over the retrains from 2026-08-08 to 2026-10-18.
        at 2 and $0.37 at 3. It is an upper bound because other things
        than starts wear the heater. None prices no start.
      - Installation's estimate
+   * - ``element.start_wear_usd``
+     - None
+     - What an element start costs in wear, USD, the same kind of
+       estimate as the compressor's. A walk counts each element's starts
+       (``SimulationResult.element_starts``, with the element; a run
+       under way at its start or resumed from a walk's end not counted)
+       and adds their wear to ``start_wear_usd``; ``linearize`` carries
+       it (``element_start_wear_usd``). None prices no element start.
+     - Installation's estimate
    * - ``controller.hp_stop_overshoot_f``
      - 0.9 degF
      - The median overshoot at the stop of 31 draw-free run-ons,

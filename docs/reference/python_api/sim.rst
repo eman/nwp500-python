@@ -102,6 +102,9 @@ Results
 .. autoclass:: nwp500.sim.SimulationResult
    :members:
 
+.. autoclass:: nwp500.sim.ElementStart
+   :members:
+
 .. autoclass:: nwp500.sim.Heating
    :members:
 
