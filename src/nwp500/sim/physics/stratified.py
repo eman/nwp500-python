@@ -75,17 +75,12 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from functools import cached_property, lru_cache
+from functools import cached_property
 from operator import le, mul
 from typing import Literal
 
 from nwp500.sim.circulation import steady_share
-from nwp500.sim.params import (
-    CompressorParams,
-    HeaterParams,
-    LossParams,
-    TankParams,
-)
+from nwp500.sim.params import CompressorParams, HeaterParams
 from nwp500.sim.physics.draw import delivery_temp_f, hot_fraction
 from nwp500.sim.physics.heat_pump import heat_btu_h, power_w
 from nwp500.sim.physics.water import btu_per_gal_f, heat_f, temp_f
@@ -395,24 +390,14 @@ def _point_shape(lay: Layout) -> tuple[float, ...]:
 
 
 def layout(params: HeaterParams) -> Layout:
-    """The stratified tank ``params`` describe: one ``Layout`` for equal
-    terms, kept from call to call (``_laid_out``)."""
-    c = params.controller
-    return _laid_out(
-        params.tank, params.loss, c.hp_air_range_f, c.hp_water_range_f
-    )
-
-
-@lru_cache(maxsize=32)
-def _laid_out(
-    t: TankParams,
-    loss: LossParams,
-    map_air_f: tuple[float, float],
-    map_water_f: tuple[float, float],
-) -> Layout:
-    """``layout`` of the terms it reads. Its probe weights take longer
-    to make than a step of the walk."""
-    return Layout(
+    """The stratified tank ``params`` describe. Its probe weights take
+    longer to make than a step of the walk, so it is made once for
+    ``params`` and kept on them."""
+    kept = params.__dict__.get("_layout")
+    if kept is not None:
+        return kept
+    t, loss = params.tank, params.loss
+    lay = Layout(
         volume_gal=t.volume_gal,
         layers=t.layers,
         upper_probe=t.upper_probe_height,
@@ -430,9 +415,11 @@ def _laid_out(
         lower_probe_spread_gal=t.lower_probe_spread_gal,
         lower_probe_offset_f=t.lower_probe_offset_f,
         correction_top=t.correction_top_height,
-        map_air_f=map_air_f,
-        map_water_f=map_water_f,
+        map_air_f=params.controller.hp_air_range_f,
+        map_water_f=params.controller.hp_water_range_f,
     )
+    params.__dict__["_layout"] = lay
+    return lay
 
 
 def _layers(lay: Layout, state: TankState) -> tuple[float, ...]:

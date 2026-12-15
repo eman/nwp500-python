@@ -6,6 +6,7 @@ import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
@@ -14,7 +15,7 @@ from nwp500 import sim
 from nwp500.sim import api
 from nwp500.sim.decay import AmbientSampler
 from nwp500.sim.engine import Resume
-from nwp500.sim.params import params_from_document, params_to_document
+from nwp500.sim.params import params_to_document
 from nwp500.sim.physics import stratified as st
 
 P = sim.site_example_params()
@@ -161,11 +162,7 @@ def test_calls_that_share_their_inputs_make_them_once(
 
         monkeypatch.setattr(cls, name, counted)
     for _ in range(4):
-        # The same readings and parameters, built again by the caller.
-        s = s.model_copy(
-            update={"environment": sim.Environment(ambient_f=_air())}
-        )
-        s = _next(s, sim.simulate(s, replace(P)))
+        s = _next(s, sim.simulate(s, P))
     assert made == []
 
 
@@ -182,9 +179,43 @@ def test_other_air_and_other_terms_are_not_shared() -> None:
     assert sim.simulate(_scenario(_air()), P) == cold
 
 
-def test_the_layout_is_one_for_parameters_read_back() -> None:
-    read = params_from_document(json.loads(json.dumps(params_to_document(P))))
-    assert st.layout(read) is st.layout(P)
+def test_what_is_kept_is_not_part_of_the_value() -> None:
+    given, again = (sim.Environment(ambient_f=_air()) for _ in range(2))
+    params = replace(P)
+    s = _scenario(_air()).model_copy(update={"environment": given})
+    sim.simulate(s, params)
+    assert given == again
+    assert repr(given) == repr(again)
+    assert given.model_dump() == again.model_dump()
+    assert params == P
+    assert params_to_document(params) == params_to_document(P)
+
+
+def test_a_copy_with_other_readings_reads_its_own() -> None:
+    given = sim.Environment(ambient_f=_air())
+    api._ambient(given, T0, T0 + LINK)
+    other = given.model_copy(update={"ambient_f": _air(warmer=20.0)})
+    got = api._ambient(other, T0, T0 + LINK)
+    want = _framed(_air(warmer=20.0), T0, T0 + LINK)
+    assert got.at(T0) == want.at(T0)
+
+
+def test_local_readings_are_read_by_elapsed_time() -> None:
+    """Across the hour New York repeats on 2026-11-01."""
+    index = pd.date_range(
+        "2026-11-01 00:00", periods=6, freq="h", tz=ZoneInfo("America/New_York")
+    )
+    air = AmbientSampler(
+        pd.DataFrame(
+            {"ambient_f": [60.0, 61.0, 62.0, 63.0, 64.0, 65.0]}, index=index
+        )
+    )
+    eastern = ZoneInfo("America/New_York")
+    # 02:00 is the fourth sample: 01:00 comes twice before it.
+    two = datetime(2026, 11, 1, 2, tzinfo=eastern)
+    three = datetime(2026, 11, 1, 3, tzinfo=eastern)
+    assert air.at(two) == air.at(two.astimezone(UTC)) == 63.0
+    assert air.mean(two, three) == 63.5
 
 
 def test_a_resume_reads_back_what_was_written() -> None:

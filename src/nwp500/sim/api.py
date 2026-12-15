@@ -18,7 +18,6 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
-from functools import lru_cache
 from types import MappingProxyType
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -182,11 +181,17 @@ class _Readings:
     marks: dict[int, float] = field(default_factory=dict[int, float])
 
 
-@lru_cache(maxsize=16)
-def _readings(given: tuple[tuple[datetime, float], ...]) -> _Readings:
-    """``given`` (``Environment.ambient_f``) read once for the walks
-    that share it."""
-    return _Readings(
+def _readings(environment: Environment) -> _Readings | None:
+    """The air readings ``environment`` gives, None for one value: read
+    once for the walks that share it, and kept on it."""
+    given = environment.ambient_f
+    if not isinstance(given, tuple):
+        return None
+    kept = vars(environment).get("_readings")
+    # A ``model_copy`` with other readings carries what was kept here.
+    if kept is not None and kept[0] is given:
+        return kept[1]
+    made = _Readings(
         AmbientSampler(
             pd.DataFrame(
                 {"ambient_f": [v for _, v in given]},
@@ -194,26 +199,31 @@ def _readings(given: tuple[tuple[datetime, float], ...]) -> _Readings:
             )
         )
     )
+    vars(environment)["_readings"] = (given, made)
+    return made
 
 
 def _air_readings(environment: Environment) -> AmbientSampler | None:
     """The air readings given; None for one value."""
+    given = _readings(environment)
+    return None if given is None else given.air
+
+
+def _one_air(environment: Environment) -> float:
+    """The one value given for the air, the default for one that is not
+    finite."""
     a = environment.ambient_f
-    return _readings(a).air if isinstance(a, tuple) else None
-
-
-def _one_air(value: float) -> float:
-    """One value given for the air, the default for one not finite."""
-    return float(value) if math.isfinite(value) else DEFAULT_AMBIENT_F
+    assert not isinstance(a, tuple)
+    return float(a) if math.isfinite(a) else DEFAULT_AMBIENT_F
 
 
 def _air(environment: Environment) -> Callable[[datetime], float]:
     """The air at the heater by instant, °F: the readings'
     (``AmbientSampler``), else the one value (``_one_air``)."""
-    a = environment.ambient_f
-    if isinstance(a, tuple):
-        return _readings(a).air.at
-    value = _one_air(a)
+    given = _readings(environment)
+    if given is not None:
+        return given.air.at
+    value = _one_air(environment)
     return lambda _: value
 
 
@@ -227,9 +237,8 @@ def _ambient(
     their values."""
     first = (start - AMBIENT_BEFORE - _EPOCH) // AMBIENT_STEP
     last = (until + AMBIENT_AFTER - _EPOCH) // AMBIENT_STEP
-    a = environment.ambient_f
-    if isinstance(a, tuple):
-        given = _readings(a)
+    given = _readings(environment)
+    if given is not None:
         marks = given.marks
         values: list[float] = []
         for k in range(first, last + 1):
@@ -238,7 +247,7 @@ def _ambient(
                 v = marks[k] = given.air.at(_EPOCH + k * AMBIENT_STEP)
             values.append(v)
     else:
-        values = [_one_air(a)] * (last + 1 - first)
+        values = [_one_air(environment)] * (last + 1 - first)
     return AmbientSampler.on_grid(
         _EPOCH + first * AMBIENT_STEP, AMBIENT_STEP, values
     )

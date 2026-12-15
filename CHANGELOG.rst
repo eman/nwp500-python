@@ -13,14 +13,22 @@ Changed
   start, setpoint write and resumed walk's end. A 30-minute resumed
   walk of a recovery with a setpoint write took 7.6 ms, from 25.7 ms.
   The results are the same.
-- **Short walks start faster.** Calls of ``simulate`` that share their
-  air readings and parameters, as equal values or the same objects, read
-  the air and lay out the tank once, not at each call. A 30-minute
-  resumed walk of a coasting tank took 0.77 ms, from 4.3 ms. The results
-  are the same.
+- **Short walks start faster.** Calls of ``simulate`` that share one
+  ``Environment`` and one ``HeaterParams`` object read the air and lay
+  out the tank once, not at each call. A 30-minute resumed walk of a
+  coasting tank took about 0.8 ms, from 4.3 ms. The results are the
+  same.
 - **Resume documents are version 2.** ``HeaterState.resume`` carries a
   stop not judged yet to the walk that goes on from it. Version 1 is
   still read; earlier releases refuse version 2.
+
+Fixed
+-----
+
+- **Air readings in a local zone across a daylight-saving change.** A
+  frame in a local zone given to ``TankPhysics`` or ``AmbientSampler``,
+  read at instants in that same zone, was read an hour out past the
+  change. ``simulate`` holds its instants in UTC and was not affected.
 
 Version 9.16.2 (2026-12-13)
 ===========================

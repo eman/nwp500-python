@@ -206,7 +206,10 @@ class AmbientSampler:
         # carries the units for us.
         # A plain datetime, not a Timestamp: `at` subtracts from it on
         # every call and that is now the projection's hot path.
-        self._base = idx[0].to_pydatetime()  # pyright: ignore[reportAttributeAccessIssue]
+        # In UTC: two instants in one local zone subtract by the wall
+        # clock, an hour out across a daylight-saving change.
+        first = idx[0].to_pydatetime()  # pyright: ignore[reportAttributeAccessIssue]
+        self._base = first.astimezone(UTC)
         stamps = np.asarray(
             (idx - idx[0]) / pd.Timedelta(seconds=1), dtype=float
         )
@@ -217,7 +220,7 @@ class AmbientSampler:
         cls, start: datetime, step: timedelta, values: list[float]
     ) -> AmbientSampler:
         """The sampler of ``values``, finite, every ``step`` from
-        ``start`` (aware): what the frame of them makes."""
+        ``start`` (UTC): what the frame of them makes."""
         air = cls.__new__(cls)
         seconds = step.total_seconds()
         air._base = start
