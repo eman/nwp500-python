@@ -5,6 +5,20 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **A draw no longer delays a start the upper zone released before it.**
+  Where the upper zone cooled to where the heater starts itself
+  (``lower_hold_margin_f`` above the setpoint, or 14.4 degF under it in a
+  TOU window) and a draw followed in the same idle step, the simulator
+  put the start at the draw, up to 10 minutes late. It is now at the
+  crossing, so a walk ended at the draw and resumed has the same starts
+  as one walked whole.
+- **A start in a circulation run is where the lower zone reaches its
+  trigger.** It was put at the end of the one-minute step, up to a minute
+  late, and a draw beginning in the run could move it.
+
 Version 9.16.4 (2026-12-15)
 ===========================
 

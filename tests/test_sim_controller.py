@@ -357,6 +357,40 @@ class TestTheCompressor:
         assert trigger_ahead(st, settings(), narrow, near, [], T0)[0] is None
 
     @pytest.mark.parametrize(
+        ("before", "after", "starts"),
+        [
+            # The coast takes it past the margin, then the draw lands.
+            (-1.0, -1.0, at(5)),
+            (-1.0, -3.0, at(5)),
+            # The hold is in force until the draw takes it past.
+            (0.5, -1.0, at(10)),
+            # Neither does: the coast after the draw.
+            (0.5, 0.5, at(15)),
+        ],
+    )
+    def test_a_draw_after_the_release_does_not_move_the_start(
+        self, before: float, after: float, starts: datetime
+    ) -> None:
+        """The path has the tank just before and just after a draw."""
+        line = 120.2 + P.lower_hold_margin_f
+        path = [
+            (T0, line + 1.0, 104.0),
+            (at(10), line + before, 103.0),
+            (at(10), line + after, 102.0),
+            (at(20), line + min(after, 0.0) - 0.5, 101.0),
+        ]
+        ahead, _ = trigger_ahead(
+            fresh(setpoint=120.2),
+            settings(),
+            P,
+            path,
+            [Impulse(at(10), 103.0, 102.0)],
+            T0,
+        )
+        assert ahead is not None
+        assert ahead.trigger_at == starts
+
+    @pytest.mark.parametrize(
         ("upper", "lower", "starts", "uncertain"),
         [
             (123.6, 113.7, True, False),
