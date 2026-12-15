@@ -24,6 +24,7 @@ from nwp500.sim import (
 from nwp500.sim.circulation import Circulation
 from nwp500.sim.defaults import SITE_CIRCULATION
 from nwp500.sim.engine import Heater
+from nwp500.sim.params import ControllerParams
 from nwp500.sim.tank_physics import TankPhysics
 
 
@@ -471,6 +472,55 @@ def test_a_link_the_cap_cannot_act_in_does_not_look_ahead(
     assert calls[3].resume.cycle is not None
     assert looked, "judged where the window opens"
     assert min(looked) >= T5 + timedelta(minutes=120)
+
+
+def test_a_window_the_walk_before_did_not_have_caps_the_recovery() -> None:
+    """A recovery over the cap's level cools below it with no heat
+    credited, its stop not judged, and the walk that goes on has a
+    window already open: it stops at the cap's level there, not at the
+    target."""
+    physics = TankPhysics(PARAMS, _flat_air(), 48.0, draws_on=True)
+    level = 140.0 - ControllerParams().tou_cap_f
+    cut = T5 + timedelta(hours=1)
+    tank = physics.layers([level + 0.01] * physics.layout.layers)
+    later = (T5 + timedelta(hours=12), T5 + timedelta(hours=14))
+
+    def walk(start: datetime, until: datetime, **kw: Any) -> engine.Simulation:
+        upper_f, lower_f = physics.observe(kw["state"])
+        return engine.simulate(
+            start=start,
+            until=until,
+            upper_f=upper_f,
+            lower_f=lower_f,
+            running=True,
+            setpoint_f=140.0,
+            physics=physics,
+            withheld_windows=[(T5, cut)],
+            **kw,
+        )
+
+    first = walk(
+        T5,
+        cut,
+        state=tank,
+        heater=Heater(hp_lower_on_f=105.0, tou_windows=(later,)),
+    )
+    last = first.points[-1]
+    assert first.resume is not None and first.resume.unjudged is not None
+    assert last.layers_f is not None and last.lower_f < level
+    then = walk(
+        cut,
+        cut + timedelta(hours=3),
+        state=physics.layers(last.layers_f),
+        heater=Heater(
+            hp_lower_on_f=105.0,
+            tou_windows=((T5, T5 + timedelta(hours=8)), later),
+        ),
+        resume=first.resume,
+    )
+    (run,) = then.heating
+    assert run.stop == "cap"
+    assert max(p.lower_f for p in then.points) == pytest.approx(level, abs=0.05)
 
 
 def test_a_resume_of_the_version_before_is_read() -> None:

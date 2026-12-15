@@ -935,12 +935,19 @@ class _Engine:
     def _take_up(self, unjudged: _Unjudged) -> None:
         """The stop the walk before left unjudged, to judge from the
         tank here: its path from here is the rest of the one ahead of
-        where that walk took it (``_on_path``)."""
-        cycle = self.cycle
-        assert cycle is not None
-        self.pending = self._judged(unjudged)
-        if self._cap_acts_now(unjudged.setpoint_f):
-            self._settle(cycle)
+        where that walk took it (``_on_path``). Not with a window open
+        here and the lower zone at the cap's level, now or where that
+        walk took it: that walk would have judged it as the window
+        opened, so it did not have the window. The stop is then judged
+        afresh."""
+        level = unjudged.setpoint_f - self.params.tou_cap_f
+        if (
+            max(self.lower, unjudged.lower) >= level
+            and window_at(self.t, self.windows) is not None
+        ):
+            self._position()
+        else:
+            self.pending = self._judged(unjudged)
 
     def _fan_now(self, cycle: _Cycle) -> dict[str, datetime | None]:
         """``cycle``'s fan's speed now, from the air this walk had: its
@@ -1361,7 +1368,10 @@ class _Engine:
             return
         judged = self._judged()
         cap_level = cycle.setpoint_f - self.params.tou_cap_f
-        if self._cap_acts_now(cycle.setpoint_f):
+        if (
+            self.lower >= cap_level
+            and window_at(self.t, self.windows) is not None
+        ):
             self._judge(cycle, judged)
             return
         # Otherwise the cap can stop it only as a window opens
@@ -1370,14 +1380,6 @@ class _Engine:
         self.pending = judged
         if self.lower < cap_level:
             cycle.stop_level = min(level, cap_level)
-
-    def _cap_acts_now(self, target: float) -> bool:
-        """Whether the lower zone is at the cap's level for ``target``
-        inside a window."""
-        return (
-            self.lower >= target - self.params.tou_cap_f
-            and window_at(self.t, self.windows) is not None
-        )
 
     def _stop_level(self, target: float) -> float:
         """A recovery's stop, the cap aside: ``hp_stop_overshoot_f``
