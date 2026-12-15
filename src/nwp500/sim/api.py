@@ -199,7 +199,7 @@ def _readings(environment: Environment) -> _Readings | None:
             )
         )
     )
-    vars(environment)["_readings"] = (given, made)
+    object.__setattr__(environment, "_readings", (given, made))
     return made
 
 
