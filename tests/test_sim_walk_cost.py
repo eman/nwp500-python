@@ -4,10 +4,12 @@ the span, and the same answer however far a coast walks at a time.
 A coast finds the heater's own start on the walk ahead of it and then
 walks again to there, so how far it walks before it looks bounds what
 a simulation costs (``engine._COAST_AHEAD``). A recovery judges the
-TOU cap on a walk 16 hours ahead; after a draw it judges it only where
-the cap could act (``engine._Engine._position``).
+TOU cap on a walk 16 hours ahead, only where the cap could act
+(``engine._Engine._position``), in that walk or one going on from it.
 """
 
+import dataclasses
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -22,6 +24,7 @@ from nwp500.sim import (
 from nwp500.sim.circulation import Circulation
 from nwp500.sim.defaults import SITE_CIRCULATION
 from nwp500.sim.engine import Heater
+from nwp500.sim.params import ControllerParams
 from nwp500.sim.tank_physics import TankPhysics
 
 
@@ -250,12 +253,29 @@ def test_a_tou_recovery_through_small_draws_walks_about_its_span(
     assert sum(walked, timedelta()) < 3 * s.horizon
 
 
-def _judged_at_each_draw(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The cap judged at each draw, as it was before it was deferred."""
+def _but_the_resume(result: sim.SimulationResult) -> sim.SimulationResult:
+    """``result`` without its end state's resume, which says whether the
+    stop is judged yet."""
+    assert result.end_state is not None
+    return dataclasses.replace(
+        result, end_state=result.end_state.model_copy(update={"resume": None})
+    )
+
+
+def _layers(walk: engine.Simulation) -> list[tuple[float, ...] | None]:
+    """The tank's layers along ``walk``, which ``==`` leaves out."""
+    return [p.layers_f for p in walk.points]
+
+
+def _judged_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cap judged at each start, write and draw, as it was before it
+    was deferred."""
     position = engine._Engine._position  # pyright: ignore[reportPrivateUsage]
 
-    def eager(self: Any, *, defer: bool = False) -> None:
-        position(self, defer=False)
+    def eager(self: Any) -> None:
+        position(self)
+        if self.pending is not None:
+            self._settle(self.cycle)
 
     monkeypatch.setattr(engine._Engine, "_position", eager)  # pyright: ignore[reportPrivateUsage]
 
@@ -268,12 +288,10 @@ def test_the_cap_judged_where_it_acts_answers_as_at_each_draw(
     params = sim.site_example_params()
     s = _peak_day(True, start_h, setpoint_f)
     deferred = sim.simulate(s, params)
-    _judged_at_each_draw(monkeypatch)
+    _judged_at_once(monkeypatch)
     eager = sim.simulate(s, params)
-    assert eager == deferred
-    # The stop a walk hands on, which ``==`` leaves out.
-    assert eager.simulation.resume == deferred.simulation.resume
-    assert eager.end_state == deferred.end_state
+    assert _but_the_resume(eager) == _but_the_resume(deferred)
+    assert _layers(eager.simulation) == _layers(deferred.simulation)
 
 
 #: Random walks whose recoveries judge the cap after draws: as a window
@@ -293,9 +311,223 @@ def test_a_random_walk_answers_as_judged_at_each_draw(
     monkeypatch: pytest.MonkeyPatch, seed: int, spans: tuple[int, ...]
 ) -> None:
     deferred = engine.simulate(**walk_case(seed, spans))
-    _judged_at_each_draw(monkeypatch)
+    _judged_at_once(monkeypatch)
     eager = engine.simulate(**walk_case(seed, spans))
     assert eager == deferred
-    # The stop a walk hands on, which ``==`` leaves out.
-    assert eager.resume is not None
-    assert eager.resume == deferred.resume
+    assert _layers(eager) == _layers(deferred)
+
+
+#: A recovery from 90 °F at 08:00 to 140 °F, as ``_links`` walks it:
+#: the TOU window's opening and closing hours, the mode, the writes and
+#: draws, and the withheld window, in minutes from the start.
+RECOVERIES: dict[str, dict[str, Any]] = {
+    "opens-inside-a-link": {"window": (135, 375)},
+    "opens-at-a-links-edge": {"window": (120, 360)},
+    "opens-past-the-chain": {"window": (14 * 60, 16 * 60)},
+    "level-before-the-window": {"window": (365, 480)},
+    "level-before-an-edge": {"window": (360, 480)},
+    "level-inside-the-window": {"window": (60, 900)},
+    "level-after-the-window": {"window": (10, 40)},
+    "at-the-level-in-the-window": {"window": (0, 120), "lower_f": 138.5},
+    "write": {"window": (200, 500), "writes": ((95, 125.0), (150, 145.0))},
+    "draws": {"window": (200, 500), "draws": ((40, 8.0), (130, 5.0))},
+    "withheld": {"window": (200, 500), "withheld": (70, 160)},
+    "element": {"window": (200, 500), "mode": "high_demand"},
+    "element-after-a-draw": {
+        "window": (240, 500),
+        "mode": "energy_saver",
+        "draws": ((65, 30.0),),
+    },
+}
+
+
+def _links(
+    every: timedelta | None,
+    *,
+    window: tuple[int, int],
+    lower_f: float = 90.0,
+    mode: Any = "heat_pump",
+    writes: tuple[tuple[int, float], ...] = (),
+    draws: tuple[tuple[int, float], ...] = (),
+    withheld: tuple[int, int] | None = None,
+) -> list[engine.Simulation]:
+    """Twelve hours from ``T5``, whole or in links ``every`` long, each
+    going on from the last's resume, through its document."""
+
+    def at(minutes: float) -> datetime:
+        return T5 + timedelta(minutes=minutes)
+
+    physics = TankPhysics(PARAMS, _flat_air(), 48.0, draws_on=True)
+    end = at(12 * 60)
+    start, setpoint_f, probes = T5, 140.0, (lower_f + 5.0, lower_f)
+    state: Any = None
+    resume: engine.Resume | None = None
+    out: list[engine.Simulation] = []
+    while start < end:
+        until = end if every is None else start + every
+        got = engine.simulate(
+            start=start,
+            until=until,
+            upper_f=probes[0],
+            lower_f=probes[1],
+            state=state,
+            running=True,
+            setpoint_f=setpoint_f,
+            heater=Heater(
+                hp_lower_on_f=105.0,
+                mode=mode
+                if resume is None
+                else resume.controller.mode.commanded,
+                tou_windows=((at(window[0]), at(window[1])),),
+            ),
+            physics=physics,
+            draws=[(at(m), g, False) for m, g in draws if start <= at(m)],
+            raw_writes=[
+                engine.RawWrite(at(m), setpoint_f=f)
+                for m, f in writes
+                if start <= at(m)
+            ],
+            withheld_windows=[(at(withheld[0]), at(withheld[1]))]
+            if withheld
+            else [],
+            resume=resume,
+        )
+        out.append(got)
+        assert got.resume is not None
+        resume = engine.Resume.from_document(
+            json.loads(json.dumps(got.resume.to_document()))
+        )
+        last = got.points[-1]
+        assert last.layers_f is not None
+        start, probes = until, (last.upper_f, last.lower_f)
+        state = physics.layers(last.layers_f)
+        setpoint_f = resume.controller.setpoint_f
+    return out
+
+
+@pytest.mark.parametrize("name", RECOVERIES)
+@pytest.mark.parametrize("minutes", [None, 30, 60])
+def test_a_recovery_answers_as_judged_at_once(
+    monkeypatch: pytest.MonkeyPatch, name: str, minutes: int | None
+) -> None:
+    """Whole and in links, a recovery whose cap is judged where it could
+    act answers as one judged where it starts, is written to or drawn
+    on."""
+    every = None if minutes is None else timedelta(minutes=minutes)
+    deferred = _links(every, **RECOVERIES[name])
+    _judged_at_once(monkeypatch)
+    eager = _links(every, **RECOVERIES[name])
+    assert eager == deferred
+    assert [_layers(s) for s in eager] == [_layers(s) for s in deferred]
+
+
+@pytest.mark.parametrize(
+    ("name", "stop", "opens"),
+    [
+        ("opens-past-the-chain", "target", None),
+        ("level-after-the-window", "target", None),
+        ("level-inside-the-window", "cap", None),
+        ("level-before-the-window", "cap", 365),
+        ("level-before-an-edge", "cap", 360),
+        ("at-the-level-in-the-window", "cap", 0),
+    ],
+)
+def test_the_recoveries_cover_each_stop(
+    name: str, stop: str, opens: int | None
+) -> None:
+    """The cases above stop at the target, at the cap's level inside the
+    window, and as the window opens (``opens``)."""
+    (whole,) = _links(None, **RECOVERIES[name])
+    run = next(h for h in whole.heating if h.source == "compressor")
+    assert run.stop == stop
+    if opens is not None:
+        assert run.end == T5 + timedelta(minutes=opens)
+    elif stop == "cap":
+        assert run.end > T5 + timedelta(minutes=RECOVERIES[name]["window"][0])
+
+
+def _looks_ahead(monkeypatch: pytest.MonkeyPatch) -> list[datetime]:
+    looked: list[datetime] = []
+    ahead = engine._Engine._ahead  # pyright: ignore[reportPrivateUsage]
+
+    def counted(self: Any, *args: Any) -> Any:
+        looked.append(self.t)
+        return ahead(self, *args)
+
+    monkeypatch.setattr(engine._Engine, "_ahead", counted)  # pyright: ignore[reportPrivateUsage]
+    return looked
+
+
+def test_a_link_the_cap_cannot_act_in_does_not_look_ahead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Half-hour links of a recovery, a write in one: none ending before
+    the window opens and below the cap's level walks past its end."""
+    looked = _looks_ahead(monkeypatch)
+    calls = _links(
+        timedelta(minutes=30), window=(135, 375), writes=((45, 142.0),)
+    )
+    assert calls[3].points[-1].lower_f < 130.0, "below the cap's level"
+    assert calls[3].resume is not None
+    assert calls[3].resume.cycle is not None
+    assert looked, "judged where the window opens"
+    assert min(looked) >= T5 + timedelta(minutes=120)
+
+
+def test_a_window_the_walk_before_did_not_have_caps_the_recovery() -> None:
+    """A recovery over the cap's level cools below it with no heat
+    credited, its stop not judged, and the walk that goes on has a
+    window already open: it stops at the cap's level there, not at the
+    target."""
+    physics = TankPhysics(PARAMS, _flat_air(), 48.0, draws_on=True)
+    level = 140.0 - ControllerParams().tou_cap_f
+    cut = T5 + timedelta(hours=1)
+    tank = physics.layers([level + 0.01] * physics.layout.layers)
+    later = (T5 + timedelta(hours=12), T5 + timedelta(hours=14))
+
+    def walk(start: datetime, until: datetime, **kw: Any) -> engine.Simulation:
+        upper_f, lower_f = physics.observe(kw["state"])
+        return engine.simulate(
+            start=start,
+            until=until,
+            upper_f=upper_f,
+            lower_f=lower_f,
+            running=True,
+            setpoint_f=140.0,
+            physics=physics,
+            withheld_windows=[(T5, cut)],
+            **kw,
+        )
+
+    first = walk(
+        T5,
+        cut,
+        state=tank,
+        heater=Heater(hp_lower_on_f=105.0, tou_windows=(later,)),
+    )
+    last = first.points[-1]
+    assert first.resume is not None and first.resume.unjudged is not None
+    assert last.layers_f is not None and last.lower_f < level
+    then = walk(
+        cut,
+        cut + timedelta(hours=3),
+        state=physics.layers(last.layers_f),
+        heater=Heater(
+            hp_lower_on_f=105.0,
+            tou_windows=((T5, T5 + timedelta(hours=8)), later),
+        ),
+        resume=first.resume,
+    )
+    (run,) = then.heating
+    assert run.stop == "cap"
+    assert max(p.lower_f for p in then.points) == pytest.approx(level, abs=0.05)
+
+
+def test_a_resume_of_the_version_before_is_read() -> None:
+    """Version 1 holds each stop judged, and no ``unjudged``."""
+    (first, *_) = _links(timedelta(hours=6), window=(13 * 60, 14 * 60))
+    assert first.resume is not None
+    doc = first.resume.to_document()
+    del doc["unjudged"]
+    read = engine.Resume.from_document({**doc, "version": 1})
+    assert read == dataclasses.replace(first.resume, unjudged=None)

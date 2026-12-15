@@ -362,7 +362,10 @@ class SimulationError(Exception):
 
 
 #: ``Resume.to_document``'s format.
-RESUME_VERSION = 1
+RESUME_VERSION = 2
+#: The formats ``Resume.from_document`` reads: version 1 is version 2
+#: with every stop judged (no ``unjudged``).
+_RESUME_READS = (1, RESUME_VERSION)
 #: A resume not carried on: heating disabled or enabled since it ended
 #: (``Resume.disabled``), by a write the simulation holds no rule for.
 RESUME_DROPPED = "resume_dropped_heating_disabled_changed"
@@ -394,6 +397,9 @@ class Resume:
     #: Heating was disabled (``controller.disabled``): Vacation, or
     #: powered off with no entry having turned the heater on.
     disabled: bool = False
+    #: ``cycle``'s stop is not judged yet (``_Engine._position``): the
+    #: walk that goes on judges it where the TOU cap could act.
+    unjudged: _Unjudged | None = None
 
     def check_from(self, start: datetime) -> None:
         """Refuse a walk from ``start`` that is not where this ended:
@@ -430,8 +436,8 @@ class Resume:
     @classmethod
     def from_document(cls, doc: dict[str, Any]) -> Resume:
         """The resume ``doc`` holds (``to_document``); a ``version``
-        other than ``RESUME_VERSION`` is a ``ValueError``."""
-        if doc.get("version") != RESUME_VERSION:
+        it does not read (``_RESUME_READS``) is a ``ValueError``."""
+        if doc.get("version") not in _RESUME_READS:
             raise ValueError(
                 f"resume version {doc.get('version')!r}, not "
                 f"{RESUME_VERSION}: run the walk again from its start"
@@ -578,12 +584,27 @@ class _Judged:
 
     at: datetime
     state: TankState
+    #: The lower probe where the recovery was last positioned, which a
+    #: walk going on (``_Engine._take_up``) keeps.
     lower: float
     setpoint_f: float
+    #: How far it is walked: ``RECOVERY_AHEAD`` past where the recovery
+    #: was last positioned.
+    until: datetime
     running: tuple[tuple[datetime, Running], ...]
     #: The element running there, its zone and its off point (the
     #: setpoint while the controller has not set one yet).
     element: tuple[ElementRun, float] | None = None
+
+
+@dataclass(frozen=True)
+class _Unjudged:
+    """What a walk going on needs, past the tank and what runs, to
+    judge a stop as the walk before would have: ``_Judged``'s."""
+
+    lower: float
+    setpoint_f: float
+    until: datetime
 
 
 @dataclass
@@ -722,11 +743,14 @@ class _Engine:
         self.mode: HeaterMode = heater.mode
         self.mode_writes: list[ModeWrite] = []
         self.cycle: _Cycle | None = None
-        #: The tank a draw left the running recovery at, its stop not
-        #: judged yet (``_position``, ``_settle``); its ``stop_level`` is
-        #: then the cap's level where that is lower, so a walk stops
-        #: where the cap could act.
+        #: The tank the running recovery's stop is to be judged from,
+        #: not judged yet (``_position``, ``_settle``); its
+        #: ``stop_level`` is then the cap's level where that is lower,
+        #: so a walk stops where the cap could act.
         self.pending: _Judged | None = None
+        #: An element started or stopped since ``pending`` was taken:
+        #: the tank is not on the path ahead of it any more.
+        self.element_moved = False
         self.element: _Element | None = None
         #: Elements that have stopped, whose heat is still on its way to
         #: the water (``ElementParams.upper_dead_time_min``).
@@ -858,9 +882,18 @@ class _Engine:
         held = self.state.mode.held
         cycle = self.cycle
         el = self.element
+        unjudged: _Unjudged | None = None
         if cycle is not None and self.pending is not None:
-            # A walk going on from here reads the stop as judged.
-            self._settle(cycle)
+            if self._on_path(self.pending):
+                unjudged = _Unjudged(
+                    self.pending.lower,
+                    self.pending.setpoint_f,
+                    self.pending.until,
+                )
+            else:
+                # Judged from a tank this one did not come from: a walk
+                # going on from here could not judge it.
+                self._settle(cycle)
         return Resume(
             at=self.t,
             controller=self.state,
@@ -886,7 +919,35 @@ class _Engine:
             if held is None
             else replace(self.mode_writes[held.ref]),
             disabled=ctl.disabled(self.state, self.settings),
+            unjudged=unjudged,
         )
+
+    def _on_path(self, judged: _Judged) -> bool:
+        """Whether the tank now is on the path ahead of ``judged``, so
+        the path from here is the rest of it: the same element running,
+        to the same off point, and none started or stopped since."""
+        return (
+            not self.element_moved
+            and judged.element == self._element_now()
+            and self.t < judged.until
+        )
+
+    def _take_up(self, unjudged: _Unjudged) -> None:
+        """The stop the walk before left unjudged, to judge from the
+        tank here: its path from here is the rest of the one ahead of
+        where that walk took it (``_on_path``). Not with a window open
+        here and the lower zone at the cap's level, now or where that
+        walk took it: that walk would have judged it as the window
+        opened, so it did not have the window. The stop is then judged
+        afresh."""
+        level = unjudged.setpoint_f - self.params.tou_cap_f
+        if (
+            max(self.lower, unjudged.lower) >= level
+            and window_at(self.t, self.windows) is not None
+        ):
+            self._position()
+        else:
+            self.pending = self._judged(unjudged)
 
     def _fan_now(self, cycle: _Cycle) -> dict[str, datetime | None]:
         """``cycle``'s fan's speed now, from the air this walk had: its
@@ -986,40 +1047,51 @@ class _Engine:
             stop=stop,
         )
 
-    def _judged(self) -> _Judged:
-        """The tank now, as ``_position`` judges a stop from it."""
+    def _judged(self, left: _Unjudged | None = None) -> _Judged:
+        """The tank now, as ``_position`` judges a stop from it, or as
+        it goes on with one the walk before ``left``."""
         cycle = self.cycle
         assert cycle is not None
-        end = self.t + RECOVERY_AHEAD
+        if left is None:
+            left = _Unjudged(
+                self.lower, cycle.setpoint_f, self.t + RECOVERY_AHEAD
+            )
         edges = sorted(
-            {x for w in self.withheld for x in w if self.t < x < end}
+            {x for w in self.withheld for x in w if self.t < x < left.until}
         )
-        el = self.element
+        self.element_moved = False
         return _Judged(
             self.t,
             self.tank_state,
-            self.lower,
-            cycle.setpoint_f,
+            left.lower,
+            left.setpoint_f,
+            left.until,
             tuple((x, self._running(x)) for x in (self.t, *edges)),
-            None
-            if el is None
-            else (
-                ElementRun(zone=el.zone, on_at=el.on_at),
-                self.sp if el.off is None else el.off,
-            ),
+            self._element_now(),
+        )
+
+    def _element_now(self) -> tuple[ElementRun, float] | None:
+        """The element running now and its off point
+        (``_Judged.element``)."""
+        el = self.element
+        if el is None:
+            return None
+        return (
+            ElementRun(zone=el.zone, on_at=el.on_at),
+            self.sp if el.off is None else el.off,
         )
 
     def _ahead(self, judged: _Judged, stop: Stop) -> Stretch:
-        """The tank walked from ``judged`` toward ``RECOVERY_AHEAD``
-        under what ran there, credited or not on each side of the
-        withheld windows' edges, to where ``stop`` holds. Nothing is
-        drawn: a look ahead, not the walk. An element running there
-        stops at its off point, as on the walk, its heat on its way
-        still reaching the water: run on, it would heat the tank
-        without bound over the 16 hours."""
+        """The tank walked from ``judged`` toward its ``until`` under
+        what ran there, credited or not on each side of the withheld
+        windows' edges, to where ``stop`` holds. Nothing is drawn: a
+        look ahead, not the walk. An element running there stops at its
+        off point, as on the walk, its heat on its way still reaching
+        the water: run on, it would heat the tank without bound over the
+        16 hours."""
         t, state = judged.at, judged.state
         ends = [x for x, _ in judged.running[1:]]
-        ends.append(judged.at + RECOVERY_AHEAD)
+        ends.append(judged.until)
         points: list[Point] = []
         element = judged.element
         off_at: datetime | None = None
@@ -1263,7 +1335,7 @@ class _Engine:
     def _withheld_at(self, at: datetime) -> Window | None:
         return window_at(at, self.withheld)
 
-    def _position(self, *, defer: bool = False) -> None:
+    def _position(self) -> None:
         """Where the running recovery stops, from the tank now: the
         lower probe ``hp_stop_overshoot_f`` over its target, at most at
         the top of the heat pump's water range, unless the TOU cap stops
@@ -1276,11 +1348,12 @@ class _Engine:
         runs on toward its stop and stops as the window opens; reaching
         it inside the window, it stops there (``controller.cap_outcome``).
 
-        ``defer``, after a draw, keeps the tank and judges the cap only
-        once the walk could meet it (``_settle``): a walk of many small
-        draws would otherwise look 16 hours ahead at each one. Until
-        then the walk stops at the cap's level, so the stop judged later
-        is the one judged here.
+        The tank is kept and the cap judged only once the walk could
+        meet it (``_settle``), in this walk or one going on from it
+        (``Resume.unjudged``): a walk of many small draws, or a short
+        one of a long recovery, would otherwise look 16 hours ahead at
+        each. Until then the walk stops at the cap's level, so the stop
+        judged later is the one judged here.
         """
         cycle = self.cycle
         assert cycle is not None
@@ -1295,12 +1368,10 @@ class _Engine:
             return
         judged = self._judged()
         cap_level = cycle.setpoint_f - self.params.tou_cap_f
-        if not defer or (
+        if (
             self.lower >= cap_level
             and window_at(self.t, self.windows) is not None
         ):
-            # Judged now; after a draw, only at the cap's level inside a
-            # window, where it stops now.
             self._judge(cycle, judged)
             return
         # Otherwise the cap can stop it only as a window opens
@@ -1347,9 +1418,7 @@ class _Engine:
                 walked = self._ahead(
                     judged, lambda _, lower: lower >= cap.level
                 )
-                reaches = (
-                    walked.end if walked.stopped else judged.at + RECOVERY_AHEAD
-                )
+                reaches = walked.end if walked.stopped else judged.until
             outcome = ctl.cap_outcome(reaches, window)
             if outcome == "until_open":
                 cycle.stop_at, cycle.capped = window[0], True
@@ -1357,7 +1426,7 @@ class _Engine:
                 cycle.stop_level, cycle.capped = cap.level, True
 
     def _settle(self, cycle: _Cycle) -> bool:
-        """Judge the stop a draw left (``_position``); whether the stop
+        """Judge the stop left pending (``_position``); whether the stop
         a walk took, at the cap's level, is still the stop."""
         judged = self.pending
         assert judged is not None
@@ -1459,7 +1528,7 @@ class _Engine:
                 # range, which stops it.
                 if self._check_availability():
                     continue
-                self._position(defer=True)
+                self._position()
                 self._element_trigger()
                 continue
             if cycle.stop_at is not None and cycle.stop_at <= self.t:
@@ -1646,6 +1715,7 @@ class _Engine:
             zone=zone,
         )
         self.heating.append(interval)
+        self.element_moved = True
         self.element = _Element(
             zone, interval, on_at=live_at - self._lag(zone), live_at=live_at
         )
@@ -1681,6 +1751,7 @@ class _Engine:
         el = self.element
         assert el is not None
         self.element = None
+        self.element_moved = True
         if stop == "power" and el.interval.start.at == at:
             # Started at the Power Off's instant: it never ran.
             self._forget(el.interval)
@@ -1700,6 +1771,8 @@ class _Engine:
             # Going on from a walk that ended here, whose own end took
             # nothing at this instant: it is any later one, met at the
             # end of a segment (``_element_boundary``, ``_at_event``).
+            if self.resumed.unjudged is not None:
+                self._take_up(self.resumed.unjudged)
             self._element_boundary()
             self._at_event(self.t)
         else:
