@@ -252,6 +252,20 @@ def test_a_tou_recovery_through_small_draws_walks_about_its_span(
     assert sum(walked, timedelta()) < 3 * s.horizon
 
 
+def _but_the_resume(result: sim.SimulationResult) -> sim.SimulationResult:
+    """``result`` without its end state's resume, which says whether the
+    stop is judged yet."""
+    assert result.end_state is not None
+    return dataclasses.replace(
+        result, end_state=result.end_state.model_copy(update={"resume": None})
+    )
+
+
+def _layers(walk: engine.Simulation) -> list[tuple[float, ...] | None]:
+    """The tank's layers along ``walk``, which ``==`` leaves out."""
+    return [p.layers_f for p in walk.points]
+
+
 def _judged_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """The cap judged at each start, write and draw, as it was before it
     was deferred."""
@@ -275,7 +289,8 @@ def test_the_cap_judged_where_it_acts_answers_as_at_each_draw(
     deferred = sim.simulate(s, params)
     _judged_at_once(monkeypatch)
     eager = sim.simulate(s, params)
-    assert eager == dataclasses.replace(deferred, end_state=eager.end_state)
+    assert _but_the_resume(eager) == _but_the_resume(deferred)
+    assert _layers(eager.simulation) == _layers(deferred.simulation)
 
 
 #: Random walks whose recoveries judge the cap after draws: as a window
@@ -298,6 +313,7 @@ def test_a_random_walk_answers_as_judged_at_each_draw(
     _judged_at_once(monkeypatch)
     eager = engine.simulate(**walk_case(seed, spans))
     assert eager == deferred
+    assert _layers(eager) == _layers(deferred)
 
 
 #: A recovery from 90 °F at 08:00 to 140 °F, as ``_links`` walks it:
@@ -399,7 +415,9 @@ def test_a_recovery_answers_as_judged_at_once(
     every = None if minutes is None else timedelta(minutes=minutes)
     deferred = _links(every, **RECOVERIES[name])
     _judged_at_once(monkeypatch)
-    assert _links(every, **RECOVERIES[name]) == deferred
+    eager = _links(every, **RECOVERIES[name])
+    assert eager == deferred
+    assert [_layers(s) for s in eager] == [_layers(s) for s in deferred]
 
 
 @pytest.mark.parametrize(
