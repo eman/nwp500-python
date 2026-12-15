@@ -570,7 +570,7 @@ class TankPhysics:
         for (a, b), books in zip(pairwise(points), walked.steps, strict=True):
             before = lower_drawn.get(a.at, a.lower_f)
             if books.flowing_btu > 0.0 and b.lower_f < before:
-                impulses.append(Impulse(b.at, before, b.lower_f))
+                impulses.append(Impulse(b.at, before, b.lower_f, gradual=True))
         impulses.sort(key=lambda i: i.at)
         # The path holds the tank just before a draw at its instant;
         # the tank just after it is the next element there, as the

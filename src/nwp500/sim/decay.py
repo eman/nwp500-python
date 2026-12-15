@@ -23,18 +23,22 @@ from nwp500.sim.units import DEFAULT_AMBIENT_F
 class Impulse(NamedTuple):
     """A step change in the lower zone: an extraction's drop.
 
-    ``at`` is the instant the drop is accounted at: a flowing draw's
-    is the end of the integration step that charged it, a delivered
-    draw's is its onset, which is in general *not* a trajectory
-    instant.  ``lower_before`` is the lower zone just before the drop,
-    ``lower_after`` just after; ``None`` means the trajectory's own
-    value at ``at``, which is only meaningful for a drop that sits on
-    a trajectory instant.
+    ``at`` is the instant the drop is accounted at: a draw's is its onset,
+    which need not be a trajectory instant. ``lower_before`` is the lower
+    zone just before the drop, ``lower_after`` just after; ``None`` means
+    the trajectory's own value at ``at``, which is only meaningful for a
+    drop that sits on a trajectory instant.
+
+    ``gradual``: no step change but a step's cooling by circulation,
+    from ``lower_before`` to ``lower_after`` over the step ending at
+    ``at``. The lower zone crosses a threshold on the way, as it does
+    on a coast.
     """
 
     at: datetime
     lower_before: float
     lower_after: float | None = None
+    gradual: bool = False
 
 
 def threshold_crossing(
@@ -49,18 +53,16 @@ def threshold_crossing(
     sample interval. Without that it could run a whole step late,
     which is more than the scheduler's use of it can absorb.
 
-    **The curve between two trajectory points is a slide with drops in
-    it.**  The tank coasts continuously, and each extraction lands as a
-    step change at its own instant (a flowing draw's at the end of the
-    step that charged it, a delivered draw's at its onset), so the path is
-    coast, drop, coast, drop, coast.  The walk follows it in that
-    order: a crossing that lies on a coast segment is interpolated
-    over that segment, between the drops on either side of it, and a
-    crossing a drop caused is reported at the drop and nowhere else.
-    Interpolating through a drop would report a crossing minutes
-    before anything happened; rounding a coast crossing up to the
-    next grid point would report it up to a step late, which the
-    scheduler cannot absorb.
+    **The curve between two trajectory points is a slide with drops in it.**
+    The tank coasts continuously, circulation's cooling with it
+    (``Impulse.gradual``), and each draw lands as a step change at its
+    onset, so the path is coast, drop, coast, drop, coast. The walk follows
+    it in that order: a crossing that lies on a coast segment is
+    interpolated over that segment, between the drops on either side of it,
+    and a crossing a drop caused is reported at the drop and nowhere else.
+    Interpolating through a drop would report a crossing minutes before
+    anything happened; rounding a coast crossing up to the next grid point
+    would report it up to a step late, which the scheduler cannot absorb.
 
     A start already below the threshold returns the starting instant,
     which is also what makes the degenerate single-point projection
@@ -74,7 +76,9 @@ def threshold_crossing(
     if trajectory[0][2] < threshold:
         return trajectory[0][0]
 
-    drops = sorted(impulses or (), key=lambda i: i.at)
+    drops = sorted(
+        (i for i in impulses or () if not i.gradual), key=lambda i: i.at
+    )
     ats = [d.at for d in drops]
 
     def interpolate(
@@ -89,7 +93,7 @@ def threshold_crossing(
         cur_t, cur_lower = t0, lower0
         # A drop on the segment's start instant belongs to it (a draw
         # at a grid point is charged before the coast that follows),
-        # and one on its end instant is the flowing accounting boundary.
+        # and one on its end instant ends its coast.
         # A drop already walked from the previous segment's end is
         # seen again here with nothing left to cross, harmlessly.
         # The drops in ``[t0, t1]``, in order: one slice of them.

@@ -156,7 +156,9 @@ def _lower_at(
             continue
         cur_t, cur = t0, lower0
         next_t, nxt = t1, lower1
-        for d in sorted(impulses, key=lambda i: i.at):
+        for d in sorted(
+            (i for i in impulses if not i.gradual), key=lambda i: i.at
+        ):
             if t0 <= d.at <= at:
                 cur_t, cur = d.at, _lower_after(trajectory, d)
             elif at < d.at <= t1:

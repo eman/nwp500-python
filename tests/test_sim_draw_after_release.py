@@ -1,5 +1,5 @@
-"""A start the upper zone's cooling releases stays where it is when a
-draw follows it in the same idle step, walked whole or resumed there."""
+"""The heater's own start near a draw: the same walked whole or resumed
+at the draw, and not moved by a draw that follows it."""
 
 import math
 from datetime import UTC, datetime, timedelta
@@ -32,6 +32,23 @@ def _scenario(
     )
 
 
+def _resumed_at(
+    s: sim.Scenario, cut: datetime
+) -> tuple[sim.SimulationResult, sim.SimulationResult]:
+    """``s`` walked to ``cut``, and from there to its end."""
+    first = sim.simulate(s.model_copy(update={"horizon": cut - s.start}), P)
+    rest = s.model_copy(
+        update={
+            "start": first.until,
+            "horizon": s.start + s.horizon - first.until,
+            "state": first.end_state,
+            "history": first.end_history,
+            "settings": first.end_settings,
+        }
+    )
+    return first, sim.simulate(rest, P)
+
+
 @pytest.mark.parametrize(
     ("upper_f", "lower_f", "mode", "tou"),
     [
@@ -56,17 +73,28 @@ def test_a_draw_after_the_release_leaves_the_start(
     whole = sim.simulate(drawn, P)
     assert _starts(whole)[0] == alone
 
-    cut = sim.simulate(drawn.model_copy(update={"horizon": draw_at - T}), P)
-    rest = sim.simulate(
-        drawn.model_copy(
-            update={
-                "start": cut.until,
-                "horizon": T + s.horizon - cut.until,
-                "state": cut.end_state,
-                "history": cut.end_history,
-                "settings": cut.end_settings,
-            }
-        ),
-        P,
+    assert _starts(*_resumed_at(drawn, draw_at)) == _starts(whole)
+
+
+def test_circulation_takes_the_lower_zone_to_its_trigger_gradually() -> None:
+    """The start is where the lower zone crosses inside the step, not at
+    its end, with a draw beginning in the run or without one, and so is
+    the walk's resumed at the draw."""
+    draw_at = T + timedelta(hours=1)
+    run = sim.CirculationRun(
+        start=draw_at - timedelta(seconds=55),
+        end=draw_at + timedelta(seconds=215),
     )
-    assert _starts(cut, rest) == _starts(whole)
+    for lower_f, draws in (
+        (105.5, (sim.Draw(at=draw_at, gallons=9.0, duration_s=500.0),)),
+        (105.4, ()),
+    ):
+        s = _scenario(111.0, lower_f).model_copy(
+            update={"loads": sim.Loads(draws=draws, circulation=(run,))}
+        )
+        whole = sim.simulate(s, P)
+        start = _starts(whole)[0]
+        assert run.start < start < run.end and start.second
+        there = next(p for p in whole.simulation.points if p.at == start)
+        assert there.lower_f == pytest.approx(105.0, abs=0.02)
+        assert _starts(*_resumed_at(s, draw_at)) == _starts(whole)
