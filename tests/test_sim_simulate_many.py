@@ -217,6 +217,28 @@ def test_scenarios_that_share_nothing_are_answered_too() -> None:
     assert sim.simulate_many([], P) == []
 
 
+@pytest.mark.parametrize("first", [0, 1, 2])
+def test_circulation_known_for_less_of_the_span_is_not_shared(
+    first: int,
+) -> None:
+    """The same runs, known until before them, past them, or not said."""
+    s = _scenario(lower=128.0, loads=DRAWN)
+    asked = [
+        s.model_copy(
+            update={
+                "loads": DRAWN.model_copy(
+                    update={"circulation_known_until": until}
+                )
+            }
+        )
+        for until in (T0 + timedelta(minutes=5), T0 + 2 * LINK, None)
+    ]
+    asked = asked[first:] + asked[:first]
+    answers = sim.simulate_many(asked, P)
+    assert answers == [sim.simulate(a, P) for a in asked]
+    assert len({r.points[-1].lower_f for r in answers}) == 2
+
+
 def _four_minutes(_since_stop: float | None) -> float:
     return 4.0
 

@@ -871,11 +871,19 @@ def simulate_many(
 
     Raises what ``simulate`` raises for the first scenario it raises
     for."""
-    made: list[tuple[Scenario, _Made]] = []
+    made: list[tuple[Scenario, Circulation | None, _Made]] = []
     resumes: dict[str, Resume] = {}
     out: list[SimulationResult] = []
     for s in scenarios:
-        shared = next((m for of, m in made if _walks_alike(of, s)), None)
+        circulation = Circulation.of(s.loads, params)
+        shared = next(
+            (
+                m
+                for of, runs, m in made
+                if runs == circulation and _walks_alike(of, s)
+            ),
+            None,
+        )
         if shared is None:
             defaults: list[str] = []
             physics = _physics(
@@ -886,12 +894,12 @@ def simulate_many(
                 draws_on=bool(s.loads.draws),
                 model=recovery,
                 defaults=defaults,
-                circulation=Circulation.of(s.loads, params),
+                circulation=circulation,
                 active_step=active_step,
                 tank=SharedTank,
             )
             shared = _Made(physics=physics, defaults=tuple(defaults))
-            made.append((s, shared))
+            made.append((s, circulation, shared))
         carried = None
         if s.state.resume is not None:
             carried = resumes.get(s.state.resume)
@@ -919,7 +927,8 @@ def simulate_many(
 
 
 def _walks_alike(a: Scenario, b: Scenario) -> bool:
-    """Whether ``_physics`` makes the same physics of both."""
+    """Whether ``_physics`` makes the same physics of both, given the
+    same circulation."""
     return (
         a.start == b.start
         and a.horizon == b.horizon
@@ -927,7 +936,6 @@ def _walks_alike(a: Scenario, b: Scenario) -> bool:
         # An inlet or a humidity given is not one defaulted, though equal.
         and a.environment.model_fields_set == b.environment.model_fields_set
         and bool(a.loads.draws) == bool(b.loads.draws)
-        and a.loads.circulation == b.loads.circulation
     )
 
 
