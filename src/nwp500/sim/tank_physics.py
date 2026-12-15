@@ -27,11 +27,12 @@ probe reaches the target (``recovery``): the duration a
 ``RecoveryModel`` is asked about, whose answer scales the heat pump's
 heat (``heat_pump_recovery.rate_scale``).
 
-**The air** at the heater's evaporator is a ``sim.decay.AmbientSampler``,
-or the ``pd.DataFrame`` one is made of: a tz-aware ``DatetimeIndex`` and
-an ``ambient_f`` column, °F.
+**The air** at the heater's evaporator (``t_amb_series``) is a
+``sim.decay.AmbientSampler``, or the ``pd.DataFrame`` one is made of: a
+tz-aware ``DatetimeIndex`` and an ``ambient_f`` column, °F.
 """
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -263,6 +264,30 @@ class Physics(Protocol):
         ...
 
 
+def ambient_window_mean(
+    t_amb_series: pd.DataFrame, start: datetime, end: datetime
+) -> float | None:
+    """Mean projected air temperature at the heater over [start, end],
+    or None."""
+    if t_amb_series.empty:
+        return None
+    index = t_amb_series.index
+    if index.is_monotonic_increasing:
+        # The same rows the mask below takes, found by bisection.
+        lo = index.searchsorted(pd.Timestamp(start), side="left")  # pyright: ignore[reportCallIssue, reportArgumentType]
+        hi = index.searchsorted(pd.Timestamp(end), side="right")  # pyright: ignore[reportCallIssue, reportArgumentType]
+        window = t_amb_series["ambient_f"].iloc[lo:hi]
+    else:
+        window = t_amb_series.loc[
+            (index >= pd.Timestamp(start)) & (index <= pd.Timestamp(end)),
+            "ambient_f",
+        ]
+    if window.empty:
+        return None
+    value = float(window.mean())
+    return value if not math.isnan(value) else None
+
+
 def circulation_flows(
     circulation: Circulation,
     terms: CirculationParams,
@@ -327,7 +352,7 @@ class TankPhysics:
     Every input is a value its client resolved:
 
     - ``params``: the heater's parameters;
-    - ``air``: the air at the heater (the module docstring), and
+    - ``t_amb_series``: the air at the heater (the module docstring), and
       ``humidity``, %, at the start (None: unknown);
     - ``draws_on``: whether delivered draws move the tank (a draw
       scenario);
@@ -349,7 +374,7 @@ class TankPhysics:
     def __init__(
         self,
         params: HeaterParams,
-        air: AmbientSampler | pd.DataFrame,
+        t_amb_series: AmbientSampler | pd.DataFrame,
         humidity: float | None,
         *,
         draws_on: bool,
@@ -386,7 +411,8 @@ class TankPhysics:
         )
         self.recovery_model = recovery_model
         self.low_confidence_floor = low_confidence_floor
-        self.ambient = _sampled(air)
+        self.series = t_amb_series
+        self.ambient = _sampled(t_amb_series)
         self.air_readings = (
             None if air_readings is None else _sampled(air_readings)
         )
