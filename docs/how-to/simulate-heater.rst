@@ -808,6 +808,42 @@ are read over the whole chain:
 A resumed step costs the walk itself plus about half a millisecond,
 where a resumed ``simulate`` call costs 3 to 9 ms more than the walk.
 
+Weigh several writes from one start
+===================================
+
+``sim.simulate_many`` answers several scenarios in one call, each
+exactly as ``simulate`` would. Give it the alternatives from one start:
+
+.. code-block:: python
+
+   def written(**settings):
+       return scenario.model_copy(
+           update={
+               "settings": scenario.settings.model_copy(update=settings)
+           }
+       )
+
+   as_is, lower, higher, off = sim.simulate_many(
+       [
+           scenario,
+           written(setpoint_f=125.0),
+           written(setpoint_f=140.0),
+           written(mode=6),
+       ],
+       params,
+   )
+
+The tank is stepped once where alternatives step it alike: all the way
+where a write changes nothing in the span, and up to the instant they
+part where it does. The scenarios can differ in their settings, their
+commands, their schedules or anything else. Those with the same start,
+horizon, environment and circulation share their steps; keep them in one
+call, and scenarios from another start in another.
+
+How much it saves depends on how alike the alternatives are. Twenty
+over half an hour, setpoints, modes, reservations and power off, took
+about a third less CPU than ``simulate`` on each.
+
 Walk a recovery in longer steps
 ===============================
 
