@@ -61,6 +61,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from itertools import pairwise
 from typing import Any, Literal
 
@@ -446,12 +447,21 @@ class Resume:
         return _decode(body, cls)
 
 
+@cache
+def _fields_of(cls: type) -> tuple[tuple[str, Any], ...]:
+    """Each field the dataclass ``cls`` is made with, and its type:
+    the same for every resume, and slow to work out."""
+    hints = typing.get_type_hints(cls)
+    return tuple(
+        (f.name, hints[f.name]) for f in dataclasses.fields(cls) if f.init
+    )
+
+
 def _encode(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
-            f.name: _encode(getattr(value, f.name))
-            for f in dataclasses.fields(value)
-            if f.init
+            name: _encode(getattr(value, name))
+            for name, _ in _fields_of(type(value))
         }
     if isinstance(value, datetime):
         return value.isoformat()
@@ -479,12 +489,11 @@ def _decode(value: Any, hint: Any) -> Any:
     if hint is datetime:
         return datetime.fromisoformat(value)
     if isinstance(hint, type) and dataclasses.is_dataclass(hint):
-        hints = typing.get_type_hints(hint)
         return hint(
             **{
-                f.name: _decode(value[f.name], hints[f.name])
-                for f in dataclasses.fields(hint)
-                if f.init and f.name in value
+                name: _decode(value[name], of)
+                for name, of in _fields_of(hint)
+                if name in value
             }
         )
     return value

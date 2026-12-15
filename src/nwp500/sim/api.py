@@ -18,6 +18,7 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from types import MappingProxyType
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -158,9 +159,10 @@ VACATION_NOT_MODELLED = "vacation_not_modelled"
 
 #: The ambient grid's spacing, and how far it reaches either side of
 #: the span (a recovery that starts near the end runs past it).
-AMBIENT_STEP = "10min"
+AMBIENT_STEP = timedelta(minutes=10)
 AMBIENT_BEFORE = timedelta(hours=1)
 AMBIENT_AFTER = timedelta(hours=12)
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 #: How far ``recovery`` looks for a heating interval.
 RECOVERY_HORIZON = timedelta(hours=24)
@@ -170,41 +172,76 @@ RECOVERY_HORIZON = timedelta(hours=24)
 TRIGGER_HORIZON = timedelta(hours=24)
 
 
-def _air_readings(environment: Environment) -> pd.DataFrame | None:
-    """The air readings given, as a frame; None for one value."""
-    a = environment.ambient_f
-    if not isinstance(a, tuple):
-        return None
-    return pd.DataFrame(
-        {"ambient_f": [v for _, v in a]},
-        index=pd.DatetimeIndex([t for t, _ in a]),
+@dataclass(frozen=True, eq=False)
+class _Readings:
+    """Air readings, read: as they are, and on the clock's 10-minute
+    marks (``_ambient``), each mark found when first asked for."""
+
+    air: AmbientSampler
+    #: By marks since the epoch.
+    marks: dict[int, float] = field(default_factory=dict[int, float])
+
+
+@lru_cache(maxsize=16)
+def _readings(given: tuple[tuple[datetime, float], ...]) -> _Readings:
+    """``given`` (``Environment.ambient_f``) read once for the walks
+    that share it."""
+    return _Readings(
+        AmbientSampler(
+            pd.DataFrame(
+                {"ambient_f": [v for _, v in given]},
+                index=pd.DatetimeIndex([t for t, _ in given]),
+            )
+        )
     )
+
+
+def _air_readings(environment: Environment) -> AmbientSampler | None:
+    """The air readings given; None for one value."""
+    a = environment.ambient_f
+    return _readings(a).air if isinstance(a, tuple) else None
+
+
+def _one_air(value: float) -> float:
+    """One value given for the air, the default for one not finite."""
+    return float(value) if math.isfinite(value) else DEFAULT_AMBIENT_F
 
 
 def _air(environment: Environment) -> Callable[[datetime], float]:
     """The air at the heater by instant, °F: the readings'
-    (``AmbientSampler``), else the one value, the default for one that
-    is not finite."""
-    readings = _air_readings(environment)
-    if readings is not None:
-        return AmbientSampler(readings).at
+    (``AmbientSampler``), else the one value (``_one_air``)."""
     a = environment.ambient_f
-    assert not isinstance(a, tuple)
-    value = float(a) if math.isfinite(a) else DEFAULT_AMBIENT_F
+    if isinstance(a, tuple):
+        return _readings(a).air.at
+    value = _one_air(a)
     return lambda _: value
 
 
-def _ambient_frame(
+def _ambient(
     environment: Environment, start: datetime, until: datetime
-) -> pd.DataFrame:
-    """The ambient as the core reads it: a frame on a 10-minute grid
+) -> AmbientSampler:
+    """The ambient as the core reads it: on the clock's 10-minute marks
     from an hour before ``start`` to 12 hours past ``until``, the
-    readings interpolated onto it and held past their ends."""
-    t0 = pd.Timestamp(start - AMBIENT_BEFORE).floor(AMBIENT_STEP)
-    stamps = pd.date_range(t0, until + AMBIENT_AFTER, freq=AMBIENT_STEP)
-    air = _air(environment)
-    values = [air(t.to_pydatetime()) for t in stamps]
-    return pd.DataFrame({"ambient_f": values}, index=stamps)
+    readings interpolated onto them and held past their ends. The marks
+    are the same whatever the span, so spans sharing readings share
+    their values."""
+    first = (start - AMBIENT_BEFORE - _EPOCH) // AMBIENT_STEP
+    last = (until + AMBIENT_AFTER - _EPOCH) // AMBIENT_STEP
+    a = environment.ambient_f
+    if isinstance(a, tuple):
+        given = _readings(a)
+        marks = given.marks
+        values: list[float] = []
+        for k in range(first, last + 1):
+            v = marks.get(k)
+            if v is None:
+                v = marks[k] = given.air.at(_EPOCH + k * AMBIENT_STEP)
+            values.append(v)
+    else:
+        values = [_one_air(a)] * (last + 1 - first)
+    return AmbientSampler.on_grid(
+        _EPOCH + first * AMBIENT_STEP, AMBIENT_STEP, values
+    )
 
 
 #: No usable air reading was given: the answer ran at the default air.
@@ -305,7 +342,7 @@ def _physics(
         defaults.append("circulation=one installation's (CirculationParams)")
     return TankPhysics(
         params,
-        _ambient_frame(environment, start, until),
+        _ambient(environment, start, until),
         environment.humidity,
         draws_on=draws_on,
         circulation=circulation,

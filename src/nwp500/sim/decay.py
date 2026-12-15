@@ -116,11 +116,10 @@ class AmbientSampler:
     """Ambient temperature (the air at the heater) as a function of
     the clock.
 
-    Built once per projection: the index is validated, cleaned and
+    Built once per series: the index is validated, cleaned and
     converted to seconds a single time, and every lookup after that is
-    one `searchsorted`.  The per-call form, `_get_t_amb`, used to do
-    all of that on every step, which was affordable at one lookup a
-    step and is not at one per flowing draw's sub-step.
+    one bisection.  ``on_grid`` builds one from values already on an
+    even grid, with no frame to clean.
 
     **Ambient is a function of the clock, not of the step grid.**  The
     lookup used to return the *nearest* sample, and the step grid is
@@ -138,10 +137,13 @@ class AmbientSampler:
     matter and the one no test would catch at a flat ambient.
     """
 
-    __slots__ = ("_at", "_base", "_cold", "_stamps", "_values")
+    __slots__ = ("_at", "_base", "_cold")
 
     def __init__(self, series: pd.DataFrame) -> None:
-        self._stamps: np.ndarray | None = None
+        #: The samples' seconds from the first (``_base``), and their
+        #: values: lists, which bisect one at a time faster than arrays
+        #: search. None with no usable reading.
+        self._at: tuple[list[float], list[float]] | None = None
         #: ``first_under``'s spans of air under each level asked, with
         #: their ends: found once over the whole series.
         self._cold: dict[
@@ -208,24 +210,40 @@ class AmbientSampler:
         stamps = np.asarray(
             (idx - idx[0]) / pd.Timedelta(seconds=1), dtype=float
         )
-        self._stamps = stamps
-        self._values = values
-        #: The same as plain lists: ``at`` reads one sample at a time,
-        #: which a list bisects faster than an array searches.
-        self._at: tuple[list[float], list[float]] = (
-            stamps.tolist(),
-            values.tolist(),
-        )
+        self._at = (stamps.tolist(), values.tolist())
+
+    @classmethod
+    def on_grid(
+        cls, start: datetime, step: timedelta, values: list[float]
+    ) -> AmbientSampler:
+        """The sampler of ``values``, finite, every ``step`` from
+        ``start`` (aware): what the frame of them makes."""
+        air = cls.__new__(cls)
+        seconds = step.total_seconds()
+        air._base = start
+        air._at = ([i * seconds for i in range(len(values))], values)
+        air._cold = {}
+        return air
 
     @property
     def defaulted(self) -> bool:
         """Whether no usable reading was given (none, or all missing),
         so every lookup is ``DEFAULT_AMBIENT_F``."""
-        return self._stamps is None
+        return self._at is None
+
+    def mean(self, start: datetime, end: datetime) -> float | None:
+        """The mean of the samples in ``[start, end]``; None with none
+        there."""
+        if self._at is None:
+            return None
+        stamps, values = self._at
+        lo = bisect_left(stamps, (start - self._base).total_seconds())
+        hi = bisect_right(stamps, (end - self._base).total_seconds())
+        return float(np.mean(values[lo:hi])) if hi > lo else None
 
     def at(self, target: datetime) -> float:
         """Ambient temperature at ``target``, linearly interpolated."""
-        if self._stamps is None:
+        if self._at is None:
             # Fallback to a reasonable ambient default
             return DEFAULT_AMBIENT_F
         stamps, values = self._at
@@ -259,21 +277,22 @@ class AmbientSampler:
             start = start.replace(tzinfo=UTC)
         if end is not None and end.tzinfo is None:
             end = end.replace(tzinfo=UTC)
-        if self._stamps is None:
+        if self._at is None:
             return start if low > DEFAULT_AMBIENT_F else None
         if low not in self._cold:
+            stamps, values = self._at
             first = cast(datetime, self._base)
-            last = first + timedelta(seconds=float(self._stamps[-1]))
+            last = first + timedelta(seconds=stamps[-1])
             spans = (
                 self.outside(first, last, low, math.inf) if last > first else []
             )
             # Flat past the ends: under the level there for all time.
-            if self._values[0] < low:
+            if values[0] < low:
                 if spans and spans[0][0] == first:
                     spans[0] = (_DAWN, spans[0][1])
                 else:
                     spans.insert(0, (_DAWN, first))
-            if self._values[-1] < low:
+            if values[-1] < low:
                 if spans and spans[-1][1] == last:
                     spans[-1] = (spans[-1][0], _DUSK)
                 else:
@@ -300,7 +319,7 @@ class AmbientSampler:
         if end.tzinfo is None:
             end = end.replace(tzinfo=UTC)
         cuts = [start, end]
-        if self._stamps is not None:
+        if self._at is not None:
             # The samples inside the span, and one either side of it
             # for the comparison below to decide.
             stamps = self._at[0]
