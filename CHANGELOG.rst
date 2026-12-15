@@ -5,6 +5,18 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- **Short heating walks are faster.** A recovery's TOU cap is judged
+  where it could stop the recovery, not up to 16 hours ahead at each
+  start, setpoint write and resumed walk's end. A 30-minute resumed
+  walk of a recovery with a setpoint write took 7.6 ms, from 25.7 ms.
+  The results are the same.
+- **Resume documents are version 2.** ``HeaterState.resume`` carries a
+  stop not judged yet to the walk that goes on from it. Version 1 is
+  still read; earlier releases refuse version 2.
+
 Version 9.16.2 (2026-12-13)
 ===========================
 
