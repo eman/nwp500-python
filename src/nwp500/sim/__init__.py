@@ -2,6 +2,8 @@
 
 - ``simulate(scenario, params)``: walk a ``Scenario`` from its start to
   its end, and return a ``SimulationResult``.
+- ``simulate_many(scenarios, params)``: ``simulate`` of each, walking
+  once what alternatives from one start share.
 - ``recovery(state, settings, environment, params, at=...)``: the first
   heating interval from an instant ("when will the tank be hot?").
 - ``standby(state, environment, loads, params, start=..., until=...)``:
@@ -38,6 +40,7 @@ from nwp500.sim.api import (
     recovery_cop,
     running_start,
     simulate,
+    simulate_many,
     standby,
     time_to_ready,
 )
@@ -160,6 +163,7 @@ __all__ = (
     "recovery_cop",
     "running_start",
     "simulate",
+    "simulate_many",
     "start_wear_usd",
     "Step",
     "Walker",

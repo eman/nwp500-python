@@ -124,6 +124,7 @@ from nwp500.sim.schedules import (
     scenario_tou_windows,
     tou_windows,
 )
+from nwp500.sim.shared_walks import SharedTank
 from nwp500.sim.tank_physics import (
     RECOVERY_BOUND,
     Point,
@@ -332,6 +333,7 @@ def _physics(
     defaults: list[str],
     circulation: Circulation | None = None,
     active_step: timedelta = ACTIVE_STEP,
+    tank: type[TankPhysics] = TankPhysics,
 ) -> TankPhysics:
     """The physics over ``start`` to ``until``: each draw meets the
     environment's inlet, else the parameters' mains on its own day."""
@@ -349,7 +351,7 @@ def _physics(
     ):
         # Without terms of its own, the runs take one installation's.
         defaults.append("circulation=one installation's (CirculationParams)")
-    return TankPhysics(
+    return tank(
         params,
         _ambient(environment, start, until),
         environment.humidity,
@@ -843,16 +845,102 @@ def linearize(
     )
 
 
+def simulate_many(
+    scenarios: Sequence[Scenario],
+    params: HeaterParams,
+    *,
+    recovery: RecoveryModel | None = None,
+    tou_windows_in_force: Sequence[tuple[datetime, datetime]] | None = None,
+    withheld_windows: Sequence[tuple[datetime, datetime]] = (),
+    inlet_measured: bool = False,
+    start_hold: Callable[[float | None], float] | None = None,
+    running_hold: float = 0.0,
+    running_starts: bool = False,
+    commands_until: datetime | None = None,
+    active_step: timedelta = ACTIVE_STEP,
+) -> list[SimulationResult]:
+    """``simulate`` of each of ``scenarios``, in order, on ``params``
+    and the same keyword inputs: the same results, the tank walked once
+    where two of them walk it alike (``sim.shared_walks``).
+
+    For a caller weighing alternatives from one start: the scenario with
+    each set of commands, or of settings, it could write there. Those
+    that share their start, their end, their environment and their
+    circulation share their walks, up to the instant they part. Any
+    others are answered too, each as ``simulate`` alone would.
+
+    Raises what ``simulate`` raises for the first scenario it raises
+    for."""
+    made: list[tuple[Scenario, _Made]] = []
+    resumes: dict[str, Resume] = {}
+    out: list[SimulationResult] = []
+    for s in scenarios:
+        shared = next((m for of, m in made if _walks_alike(of, s)), None)
+        if shared is None:
+            defaults: list[str] = []
+            physics = _physics(
+                params,
+                s.environment,
+                s.start,
+                s.until,
+                draws_on=bool(s.loads.draws),
+                model=recovery,
+                defaults=defaults,
+                circulation=Circulation.of(s.loads, params),
+                active_step=active_step,
+                tank=SharedTank,
+            )
+            shared = _Made(physics=physics, defaults=tuple(defaults))
+            made.append((s, shared))
+        carried = None
+        if s.state.resume is not None:
+            carried = resumes.get(s.state.resume)
+            if carried is None:
+                carried = Resume.from_document(json.loads(s.state.resume))
+                resumes[s.state.resume] = carried
+        out.append(
+            _simulate(
+                s,
+                params,
+                recovery=recovery,
+                tou_windows_in_force=tou_windows_in_force,
+                withheld_windows=withheld_windows,
+                inlet_measured=inlet_measured,
+                start_hold=start_hold,
+                running_hold=running_hold,
+                running_starts=running_starts,
+                commands_until=commands_until,
+                active_step=active_step,
+                made=shared,
+                carried=carried,
+            )[0]
+        )
+    return out
+
+
+def _walks_alike(a: Scenario, b: Scenario) -> bool:
+    """Whether ``_physics`` makes the same physics of both."""
+    return (
+        a.start == b.start
+        and a.horizon == b.horizon
+        and (a.environment is b.environment or a.environment == b.environment)
+        # An inlet or a humidity given is not one defaulted, though equal.
+        and a.environment.model_fields_set == b.environment.model_fields_set
+        and bool(a.loads.draws) == bool(b.loads.draws)
+        and a.loads.circulation == b.loads.circulation
+    )
+
+
 @dataclass(frozen=True)
 class _Made:
     """What a walk makes of its scenario and its parameters alone, made
-    once for the walks of a ``Walker``: the physics over the whole
-    span, what making it defaulted, and every draw as the walk takes
-    it."""
+    once for the walks of a ``Walker`` or a ``simulate_many``: the
+    physics over the whole span, what making it defaulted, and every
+    draw as the walk takes it (None: the scenario's, made of them)."""
 
     physics: TankPhysics
     defaults: tuple[str, ...]
-    pieces: tuple[tuple[datetime, float, bool], ...]
+    pieces: tuple[tuple[datetime, float, bool], ...] | None = None
 
 
 def _simulate(
@@ -959,7 +1047,7 @@ def _simulate(
     raw = _raw_writes(s, reasons)
     draws = (
         _pieces(s.loads.draws, params)
-        if made is None
+        if made is None or made.pieces is None
         else [d for d in made.pieces if s.start <= d[0] < s.until]
     )
     # A walk's end state, its resume carried or dropped (into Vacation

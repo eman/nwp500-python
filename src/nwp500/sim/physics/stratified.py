@@ -175,6 +175,16 @@ def _checked(state: TankState) -> TankState:
     return state
 
 
+#: The steps and draws some walks have made (``walk``'s ``kept``): by
+#: the span, the tank they began from (its ``id``, the tank held beside
+#: the answer so the ``id`` stays its own) and the flows or the draws
+#: that act in it.
+type Kept = dict[
+    tuple[datetime, datetime, int, tuple[object, ...]],
+    tuple[TankState, tuple[TankState, Books]],
+]
+
+
 def _share(name: str, value: float) -> None:
     if not 0.0 <= value <= 1.0:
         raise ValueError(f"{name} is a share of the volume: {value}")
@@ -1285,6 +1295,8 @@ class _Walk:
     draws: tuple[Delivered, ...]
     valve: tuple[float, float]
     undiluted_share: float = 0.0
+    #: The steps and draws made so far, by ``walk``'s ``kept``.
+    kept: Kept | None = field(default=None, repr=False, compare=False)
     #: The draws at each instant some are, in order of size.
     at: dict[datetime, tuple[Delivered, ...]] = field(
         init=False, repr=False, compare=False
@@ -1366,6 +1378,14 @@ class _Walk:
 
     def drawn(self, t: datetime, state: TankState) -> tuple[TankState, Books]:
         """The draws at ``t`` taken, in order of size."""
+        if self.kept is None:
+            return self._drawn(t, state)
+        key = (t, t, id(state), self.at.get(t, ()))
+        if key not in self.kept:
+            self.kept[key] = (state, self._drawn(t, state))
+        return self.kept[key][1]
+
+    def _drawn(self, t: datetime, state: TankState) -> tuple[TankState, Books]:
         heat = gal = 0.0
         for d in self.at.get(t, ()):
             out = draw(
@@ -1390,6 +1410,17 @@ class _Walk:
         heat in (the upper element's by its plume, ``rise``), the
         flows, the jacket, conduction, then any inversion turned
         over."""
+        flows = self.flows_over(a, b)
+        if self.kept is None:
+            return self._step(a, b, state, flows)
+        key = (a, b, id(state), tuple(flows))
+        if key not in self.kept:
+            self.kept[key] = (state, self._step(a, b, state, flows))
+        return self.kept[key][1]
+
+    def _step(
+        self, a: datetime, b: datetime, state: TankState, flows: list[Flowing]
+    ) -> tuple[TankState, Books]:
         lay = self.lay
         hours = (b - a).total_seconds() / 3600.0
         air = self.air_f(a)
@@ -1453,7 +1484,7 @@ class _Walk:
             state = add_heat(lay, state, heat)
         for zone, q in plumes:
             state = rise(lay, state, zone, q, plume_gal(lay, state, zone, q))
-        for f in self.flows_over(a, b):
+        for f in flows:
             gal = f.gpm * 60.0 * _overlap_h(a, b, f.start, f.end)
             if gal > 0.0:
                 top = state.layers_f[-1]
@@ -1499,6 +1530,7 @@ def walk(
     stop: Callable[[TankState], bool] | None = None,
     idle_step: timedelta = IDLE_STEP,
     active_step: timedelta = ACTIVE_STEP,
+    kept: Kept | None = None,
 ) -> Walked:
     """The tank from ``start`` to ``end`` under ``heating``, the
     ``flowing`` draws and the delivered ``draws`` (those in ``[start,
@@ -1517,7 +1549,11 @@ def walk(
     loses, the layers conduct, and inversions turn over. ``stop``, read
     after each step,
     ends the walk at the first instant it holds, to
-    ``CUT_RESOLUTION``."""
+    ``CUT_RESOLUTION``.
+
+    ``kept`` is for walks of one tank, air and ``heating`` that share
+    what they walk alike: each step is looked up there before it is
+    made, and kept there after."""
     if start.tzinfo is None or end.tzinfo is None:
         raise ValueError("the walk's instants are aware")
     if idle_step <= timedelta(0) or active_step <= timedelta(0):
@@ -1531,6 +1567,7 @@ def walk(
         tuple(d for d in draws if start <= d.at < end),
         valve,
         undiluted_share,
+        kept,
     )
     instants = w.instants(start, end)
     books = Books()

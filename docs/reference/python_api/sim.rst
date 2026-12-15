@@ -13,6 +13,8 @@ Entry points
 
 .. autofunction:: nwp500.sim.simulate
 
+.. autofunction:: nwp500.sim.simulate_many
+
 .. autofunction:: nwp500.sim.recovery
 
 .. autofunction:: nwp500.sim.standby

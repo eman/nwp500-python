@@ -504,6 +504,11 @@ class TankPhysics:
             end,
         )
 
+    def _kept(self, running: Running) -> st.Kept | None:
+        """Where the walks under ``running`` keep their steps; None:
+        nowhere (``shared_walks.SharedTank`` keeps them)."""
+        return None
+
     def advance(
         self,
         start: datetime,
@@ -536,6 +541,7 @@ class TankPhysics:
             if stop is None
             else (lambda s: stop(*st.observe(lay, s))),
             active_step=self.active_step,
+            kept=self._kept(running),
         )
         points: list[Point] = []
         for k, (at, s) in enumerate(walked.path):

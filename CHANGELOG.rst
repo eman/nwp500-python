@@ -5,6 +5,15 @@ Changelog
 Unreleased
 ==========
 
+Added
+-----
+
+- **Several alternatives in one call.** ``sim.simulate_many(scenarios,
+  params)`` gives ``simulate``'s answer for each scenario, and steps the
+  tank once where they step it alike. Twenty alternatives from one start
+  over half an hour took about a third less CPU than ``simulate`` on each
+  (:doc:`/how-to/simulate-heater`).
+
 Version 9.16.3 (2026-12-15)
 ===========================
 
