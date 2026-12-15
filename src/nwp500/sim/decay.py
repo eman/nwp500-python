@@ -188,6 +188,9 @@ class AmbientSampler:
             # silently rather than loudly.  Guarded below rather than
             # left implicit.
             idx = idx.tz_localize(UTC)
+        # In UTC: two instants in one local zone subtract by the wall
+        # clock, an hour out across a daylight-saving change.
+        idx = idx.tz_convert(UTC)
 
         # `searchsorted` is only meaningful on a sorted index, and a
         # reader that changes its sort order would otherwise silently
@@ -206,10 +209,7 @@ class AmbientSampler:
         # carries the units for us.
         # A plain datetime, not a Timestamp: `at` subtracts from it on
         # every call and that is now the projection's hot path.
-        # In UTC: two instants in one local zone subtract by the wall
-        # clock, an hour out across a daylight-saving change.
-        first = idx[0].to_pydatetime()  # pyright: ignore[reportAttributeAccessIssue]
-        self._base = first.astimezone(UTC)
+        self._base = idx[0].to_pydatetime()  # pyright: ignore[reportAttributeAccessIssue]
         stamps = np.asarray(
             (idx - idx[0]) / pd.Timedelta(seconds=1), dtype=float
         )
