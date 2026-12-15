@@ -200,21 +200,21 @@ def _upper_crossing(
     At ``start`` it is ``_upper_at``'s reading, which must be more than
     ``already_past_by`` below the line to start there; one past the line
     by less is held to a coast that reaches ``line - already_past_by``.
-    After ``start``, a coast step's crossing is linearly interpolated.
-    In a step with a draw it is at the step's first draw at or after
-    ``start``. ``_upper_at`` holds the tank at the step's first value
-    until a draw, so the crossing is never before that draw. The
-    trajectory does not say which of several draws took it across, so
-    with more than one the instant can be early by at most the step."""
+    After ``start``, a step's crossing is linearly interpolated. A walk
+    has the tank just before and just after a draw, both at its instant
+    (``TankPhysics.advance``): the coast into the draw is a step like any
+    other, and a fall the draw makes is at the draw. A draw inside a
+    step, with no point of its own, is taken to have made the step's
+    fall: the crossing is at the first one at or after ``start``."""
     first = _upper_at(trajectory, start, impulses)
     if first is not None and first < line - already_past_by:
         return start
     if first is not None and first < line:
         line -= already_past_by
     for (t0, u0, _), (t1, u1, _) in itertools.pairwise(trajectory):
-        if t1 <= start or t0 >= end or u1 >= line:
+        if t1 < start or t0 >= end or u1 >= line:
             continue
-        drawn = [i.at for i in impulses if t0 < i.at <= t1 and i.at >= start]
+        drawn = [i.at for i in impulses if t0 < i.at < t1 and i.at >= start]
         if drawn:
             at = min(drawn)
         elif u0 > u1:
