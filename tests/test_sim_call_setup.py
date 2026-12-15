@@ -130,6 +130,14 @@ def test_one_value_is_the_air_everywhere() -> None:
         assert got.at(T0) == got.at(T0 + timedelta(days=2)) == air
 
 
+def test_an_empty_grid_is_the_default_air() -> None:
+    air = AmbientSampler.on_grid(T0, timedelta(minutes=10), [])
+    assert air.defaulted
+    assert air.at(T0) == 65.0
+    assert air.first_under(T0, None, 60.0) is None
+    assert air.mean(T0, T0 + LINK) is None
+
+
 def test_the_mean_takes_the_samples_from_the_start_to_the_end() -> None:
     air = AmbientSampler.on_grid(
         T0, timedelta(minutes=10), [60.0, 62.0, 67.0, 50.0]

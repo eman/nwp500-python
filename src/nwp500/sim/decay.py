@@ -220,11 +220,12 @@ class AmbientSampler:
         cls, start: datetime, step: timedelta, values: list[float]
     ) -> AmbientSampler:
         """The sampler of ``values``, finite, every ``step`` from
-        ``start`` (UTC): what the frame of them makes."""
+        ``start`` (aware): what the frame of them makes."""
         air = cls.__new__(cls)
         seconds = step.total_seconds()
-        air._base = start
-        air._at = ([i * seconds for i in range(len(values))], values)
+        air._base = start.astimezone(UTC)
+        stamps = [i * seconds for i in range(len(values))]
+        air._at = (stamps, values) if values else None
         air._cold = {}
         return air
 
