@@ -11,11 +11,10 @@ through its jacket, drawn through the mixing valve and with the
 circulation's water through it, all on one ambient series, so every
 segment of a simulation reads the same world.
 
-It reaches no module state, cache or configuration for what it is not
-given. Each input is a value its client resolves before it builds one
-(the circulation's runs, an inlet, the ambient frame and humidity,
-``HeaterParams``), so the same inputs give the same answer on any
-thread.
+It reaches no module state or configuration for what it is not given.
+Each input is a value its client resolves before it builds one (the
+circulation's runs, an inlet, the air and humidity, ``HeaterParams``),
+so the same inputs give the same answer on any thread.
 
 **Water moves through the tank as draws and flows**: the delivered
 draws the engine hands each walk, through the valve, and the
@@ -28,9 +27,9 @@ probe reaches the target (``recovery``): the duration a
 ``RecoveryModel`` is asked about, whose answer scales the heat pump's
 heat (``heat_pump_recovery.rate_scale``).
 
-**The ambient frame** (``t_amb_series``) is a ``pd.DataFrame`` with a
-tz-aware ``DatetimeIndex`` and an ``ambient_f`` column, °F: the air
-at the heater's evaporator. ``sim.decay.AmbientSampler`` reads it.
+**The air** at the heater's evaporator (``t_amb_series``) is a
+``sim.decay.AmbientSampler``, or the ``pd.DataFrame`` one is made of: a
+tz-aware ``DatetimeIndex`` and an ``ambient_f`` column, °F.
 """
 
 import math
@@ -38,7 +37,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
 
 import pandas as pd
 
@@ -341,6 +340,10 @@ def circulation_flows(
     return out
 
 
+def _sampled(air: AmbientSampler | pd.DataFrame) -> AmbientSampler:
+    return air if isinstance(air, AmbientSampler) else AmbientSampler(air)
+
+
 class TankPhysics:
     """The calibrated tank, for ``sim.engine``: the stratified tank
     ``params`` lay out (``physics.stratified.layout``), walked on one
@@ -349,7 +352,7 @@ class TankPhysics:
     Every input is a value its client resolved:
 
     - ``params``: the heater's parameters;
-    - ``t_amb_series``: the ambient frame (the module docstring), and
+    - ``t_amb_series``: the air at the heater (the module docstring), and
       ``humidity``, %, at the start (None: unknown);
     - ``draws_on``: whether delivered draws move the tank (a draw
       scenario);
@@ -371,7 +374,7 @@ class TankPhysics:
     def __init__(
         self,
         params: HeaterParams,
-        t_amb_series: pd.DataFrame,
+        t_amb_series: AmbientSampler | pd.DataFrame,
         humidity: float | None,
         *,
         draws_on: bool,
@@ -381,7 +384,7 @@ class TankPhysics:
         draw_inlet_on: Callable[[date], float] | None = None,
         recovery_model: RecoveryModel | None = None,
         low_confidence_floor: float = 0.0,
-        air_readings: pd.DataFrame | None = None,
+        air_readings: AmbientSampler | pd.DataFrame | None = None,
         active_step: timedelta = st.ACTIVE_STEP,
     ) -> None:
         self.params = params
@@ -409,33 +412,12 @@ class TankPhysics:
         self.recovery_model = recovery_model
         self.low_confidence_floor = low_confidence_floor
         self.series = t_amb_series
-        # First: the sampler refuses a frame with no ``ambient_f``.
-        self.ambient = AmbientSampler(t_amb_series)
-        #: The series' index and its air, held for ``_air_mean``: a
-        #: frame gives up a column's rows slower than a step walks.
-        self._air: tuple[pd.Index, Any] | None = (
-            (t_amb_series.index, t_amb_series["ambient_f"].to_numpy())
-            if not t_amb_series.empty
-            and t_amb_series.index.is_monotonic_increasing
-            else None
-        )
+        self.ambient = _sampled(t_amb_series)
         self.air_readings = (
-            None if air_readings is None else AmbientSampler(air_readings)
+            None if air_readings is None else _sampled(air_readings)
         )
         self.humidity = humidity
         self.draws_on = draws_on
-
-    def _air_mean(self, start: datetime, end: datetime) -> float | None:
-        """``ambient_window_mean`` over the series, on its rows held."""
-        if self._air is None:
-            return ambient_window_mean(self.series, start, end)
-        index, air = self._air
-        lo = index.searchsorted(pd.Timestamp(start), side="left")  # pyright: ignore[reportCallIssue, reportArgumentType]
-        hi = index.searchsorted(pd.Timestamp(end), side="right")  # pyright: ignore[reportCallIssue, reportArgumentType]
-        if hi <= lo:
-            return None
-        value = float(pd.Series(air[lo:hi]).mean())
-        return value if not math.isnan(value) else None
 
     def estimate(self, upper_f: float, lower_f: float) -> st.TankState:
         return st.mix(st.estimate(self.layout, upper_f, lower_f))
@@ -596,7 +578,7 @@ class TankPhysics:
                 u, lo = st.observe(lay, after)
                 out.append(Point(p.at, u, lo, 0.0, 0.0, state=after))
         points = out
-        mean = self._air_mean(start, walked.end)
+        mean = self.ambient.mean(start, walked.end)
         reasons: tuple[str, ...] = ()
         if (
             running.compressor is not None
@@ -771,7 +753,7 @@ class TankPhysics:
         upper, lower = self.observe(layers)
         end = start + timedelta(minutes=hold_minutes + physics.minutes)
         amb = self.ambient.at(start)
-        mean = self._air_mean(start, end)
+        mean = self.ambient.mean(start, end)
         air = amb if mean is None else mean
         got = rate_scale(
             RecoveryContext(

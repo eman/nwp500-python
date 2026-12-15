@@ -391,10 +391,13 @@ def _point_shape(lay: Layout) -> tuple[float, ...]:
 
 def layout(params: HeaterParams) -> Layout:
     """The stratified tank ``params`` describe. Its probe weights take
-    longer to make than a step of the walk: a caller reading many
-    states makes it once."""
+    longer to make than a step of the walk, so it is made once for
+    ``params`` and kept on them."""
+    kept = params.__dict__.get("_layout")
+    if kept is not None:
+        return kept
     t, loss = params.tank, params.loss
-    return Layout(
+    lay = Layout(
         volume_gal=t.volume_gal,
         layers=t.layers,
         upper_probe=t.upper_probe_height,
@@ -415,6 +418,8 @@ def layout(params: HeaterParams) -> Layout:
         map_air_f=params.controller.hp_air_range_f,
         map_water_f=params.controller.hp_water_range_f,
     )
+    params.__dict__["_layout"] = lay
+    return lay
 
 
 def _layers(lay: Layout, state: TankState) -> tuple[float, ...]:

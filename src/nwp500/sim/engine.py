@@ -449,9 +449,8 @@ class Resume:
 def _encode(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
-            f.name: _encode(getattr(value, f.name))
-            for f in dataclasses.fields(value)
-            if f.init
+            name: _encode(getattr(value, name))
+            for name, _ in _RESUME_FIELDS[type(value)]
         }
     if isinstance(value, datetime):
         return value.isoformat()
@@ -479,12 +478,11 @@ def _decode(value: Any, hint: Any) -> Any:
     if hint is datetime:
         return datetime.fromisoformat(value)
     if isinstance(hint, type) and dataclasses.is_dataclass(hint):
-        hints = typing.get_type_hints(hint)
         return hint(
             **{
-                f.name: _decode(value[f.name], hints[f.name])
-                for f in dataclasses.fields(hint)
-                if f.init and f.name in value
+                name: _decode(value[name], of)
+                for name, of in _RESUME_FIELDS[hint]
+                if name in value
             }
         )
     return value
@@ -2259,3 +2257,31 @@ def energy_by_source(
                 element[key] += p1.element_wh * share
             cur = edge
     return [(at, comp[at], element[at]) for at in sorted(comp)]
+
+
+def _fields_under(cls: type) -> dict[type, tuple[tuple[str, Any], ...]]:
+    """Each dataclass ``cls`` holds, itself included, with the fields it
+    is made with and their types."""
+    out: dict[type, tuple[tuple[str, Any], ...]] = {}
+    left: list[Any] = [cls]
+    while left:
+        hint = left.pop()
+        left.extend(typing.get_args(hint))
+        if (
+            isinstance(hint, type)
+            and dataclasses.is_dataclass(hint)
+            and hint not in out
+        ):
+            hints = typing.get_type_hints(hint)
+            out[hint] = tuple(
+                (f.name, hints[f.name])
+                for f in dataclasses.fields(hint)
+                if f.init
+            )
+            left.extend(of for _, of in out[hint])
+    return out
+
+
+#: What a ``Resume`` document holds, by class: worked out once, at the
+#: end of the module, where every class it names is defined.
+_RESUME_FIELDS = types.MappingProxyType(_fields_under(Resume))
