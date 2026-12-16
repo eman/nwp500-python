@@ -5,6 +5,26 @@ Changelog
 Unreleased
 ==========
 
+Fixed
+-----
+
+- **A simulation started from the two probes is no longer too warm.**
+  With no ``HeaterState.layers_f``, the simulator took the water under
+  the lower probe to be as hot as the probe. The condenser sits above the
+  bottom, so that water stays cool, and a draw or a circulation run
+  brings it up. Simulated from six hours ahead, the tank was a median 2.5
+  degF too warm when a recovery began and the recovery finished 20 to 30
+  minutes early. The water under the lower probe is now as cool as one
+  heater's record has it for what the probes read
+  (:doc:`/explanation/simulator-methodology`). Deliverable gallons from
+  the probes alone are 7 to 9 lower on average, and higher while the
+  compressor runs than at rest. A simulation given its layers is
+  unchanged.
+- **A run that has just started no longer warms the probes at once.**
+  ``sim.running_start`` carries when the run started to ``simulate``
+  (``running_since``), and a tank made of its probes is as far heated
+  under the lower one.
+
 Version 9.16.5 (2026-12-15)
 ===========================
 

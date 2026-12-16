@@ -162,7 +162,8 @@ coasted. A scenario's state can carry the tank's layers
 (``HeaterState.layers_f``), as its recent history left them
 (``sim.history``): the last day's record replayed through the layered
 tank, the probes laid over the end. Without them the simulator starts
-from the profile the two probes stand for, and says so
+from the profile the two probes stand for, the water under the lower one
+as cool as it usually is for what they read, and says so
 (``tank_profile_estimated``).
 
 **Hot water at the tap** (``sim.delivery``). Deliverable gallons are the
@@ -432,6 +433,10 @@ was trained with, beside ``recovery=``:
 ``running_hold``
    What is left, at the start, of a running compressor's own start's
    hold, minutes.
+
+``running_since``
+   When a compressor running at the start started. A tank made of its
+   probes is as far heated under the lower one.
 
 With no model, or one that declines, the served duration is the hold
 (none unless ``start_hold`` or ``running_hold`` is given: the

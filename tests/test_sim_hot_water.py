@@ -47,6 +47,7 @@ from nwp500.sim.params import (
     unknown_fields,
 )
 from nwp500.sim.physics.heat_pump import start_hold_min
+from nwp500.sim.physics.stratified import heated_share
 from nwp500.sim.tank_physics import TankPhysics, TankState
 from nwp500.unit_system import reset_unit_system, set_unit_system
 
@@ -97,6 +98,13 @@ def _scenario(**kw: Any) -> Scenario:
     return Scenario(**base)
 
 
+def _heated(s: Scenario) -> float:
+    """What the last run left of its heat under the lower probe."""
+    return heated_share(
+        s.start, running=False, stopped_at=s.history.compressor_stopped_at
+    )
+
+
 def _by_hand(params: HeaterParams, s: Scenario) -> Any:
     """The engine called directly, with the windows' edges marked, on a
     flat ambient."""
@@ -121,6 +129,7 @@ def _by_hand(params: HeaterParams, s: Scenario) -> Any:
         draws=[(d.at, d.gallons, False) for d in s.loads.draws],
         marks=[x for w in s.loads.windows for x in (w.start, w.end)],
         stopped_at=s.history.compressor_stopped_at,
+        heated=_heated(s),
         start_hold=lambda off: start_hold_min(params.compressor, off),
         controller=params.controller,
     )
@@ -274,14 +283,15 @@ class TestDrawWindows:
     def test_a_window_the_tank_cannot_supply_runs_cold(
         self, params: HeaterParams
     ) -> None:
-        (w,) = simulate(_scenario(), params).windows
+        s = _scenario()
+        (w,) = simulate(s, params).windows
         assert w.depleted
         assert w.delivery_min_f < params.readiness.line_f
         assert w.margin_gal is not None and w.margin_gal < 0.0
         # Half an hour's standby from the full tank's, at the day's
         # mains.
         mains = params.draw.mains_on(T0)
-        full = deliverable(params, *FULL, inlet_f=mains).gal
+        full = deliverable(params, *FULL, inlet_f=mains, heated=_heated(s)).gal
         assert full - 1.0 < w.deliverable_gal < full
 
     def test_a_window_the_tank_can_supply_does_not(
@@ -365,25 +375,31 @@ class TestReadiness:
         warm = readiness(state, settings, params, inlet_f=75.0)
         assert cold.gal < warm.gal
 
-    @pytest.mark.parametrize(
-        "running", [{"compressor_running": True}, {"element_running": True}]
-    )
-    def test_a_running_heater_reads_the_same(
-        self, params: HeaterParams, running: dict[str, bool]
+    def test_a_running_compressor_has_heated_under_the_probe(
+        self, params: HeaterParams
     ) -> None:
+        """The compressor heats the water above its condenser's foot, so
+        the same probes stand for more hot water in a run; an element
+        does not."""
         settings = Settings(setpoint_f=140.9)
         for upper, lower in (FULL, (136.4, 111.4), (128.0, 95.0)):
-            heating = readiness(
-                HeaterState.model_validate(
-                    {"upper_f": upper, "lower_f": lower, **running}
-                ),
-                settings,
-                params,
+            idle, heating, element = (
+                readiness(
+                    HeaterState.model_validate(
+                        {"upper_f": upper, "lower_f": lower, **running}
+                    ),
+                    settings,
+                    params,
+                )
+                for running in (
+                    {},
+                    {"compressor_running": True},
+                    {"element_running": True},
+                )
             )
-            idle = readiness(
-                HeaterState(upper_f=upper, lower_f=lower), settings, params
-            )
-            assert heating == idle
+            if (upper, lower) == (136.4, 111.4):
+                assert heating.gal > idle.gal + 5.0
+            assert element == idle
 
     def test_the_line_moves_the_answer(self, params: HeaterParams) -> None:
         state = HeaterState(upper_f=112.0, lower_f=100.0)

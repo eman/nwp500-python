@@ -46,25 +46,33 @@ def test_a_run_inside_its_hold_keeps_the_rest() -> None:
     # Off 90 min before it: a 10 min hold, 4 of it had by the start.
     s = _scenario(stopped_at=T0 - timedelta(minutes=94))
     got = sim.running_start(s, _params(), T0 - timedelta(minutes=4))
-    assert got == sim.RunningStart(running_hold=6.0, running_starts=False)
+    assert got == sim.RunningStart(
+        running_hold=6.0, running_since=T0 - timedelta(minutes=4)
+    )
 
 
 def test_a_run_older_than_its_hold_heats() -> None:
     s = _scenario(stopped_at=T0 - timedelta(minutes=130))
     got = sim.running_start(s, _params(), T0 - timedelta(minutes=40))
-    assert got == sim.RunningStart(running_hold=0.0, running_starts=False)
+    assert got == sim.RunningStart(
+        running_hold=0.0, running_since=T0 - timedelta(minutes=40)
+    )
 
 
 def test_a_run_started_at_the_walk_starts_there() -> None:
     # Off 10 min: the first band's 30 min, all of it to come.
     s = _scenario(stopped_at=T0 - timedelta(minutes=10))
     got = sim.running_start(s, _params(), T0)
-    assert got == sim.RunningStart(running_hold=30.0, running_starts=True)
+    assert got == sim.RunningStart(
+        running_hold=30.0, running_starts=True, running_since=T0
+    )
 
 
 def test_no_stop_known_takes_the_longest_band() -> None:
     got = sim.running_start(_scenario(), _params(), T0 - timedelta(minutes=1))
-    assert got == sim.RunningStart(running_hold=1.0, running_starts=False)
+    assert got == sim.RunningStart(
+        running_hold=1.0, running_since=T0 - timedelta(minutes=1)
+    )
 
 
 def test_an_unknown_run_start_heats() -> None:

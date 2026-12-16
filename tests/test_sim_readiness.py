@@ -38,7 +38,7 @@ class TestDeliverable:
         assert got.basis == "probes"
         want = st.deliverable_gal(
             LAY,
-            st.mix(st.estimate(LAY, 140.0, 138.0)),
+            st.mix(st.estimate(LAY, 140.0, 138.0, P.draw.inlet_temp_f)),
             LINE,
             P.draw.inlet_temp_f,
         )
@@ -162,11 +162,11 @@ class TestDeliverable:
 
 class TestWithinResolution:
     def test_at_the_answer_it_is_within(self) -> None:
-        # From the probes alone, and from layers after a draw that
-        # leaves the line's crossing where a degree on a probe moves it.
+        # From the probes alone, and from layers after a draw, each with
+        # the line's crossing where a degree on a probe moves it.
         for layers in (None, _drawn(14.0)):
             upper, lower = (
-                (140.0, 120.0)
+                (138.0, 122.0)
                 if layers is None
                 else st.observe(LAY, st.TankState(layers))
             )

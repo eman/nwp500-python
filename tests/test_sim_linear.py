@@ -6,13 +6,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from sim_cases import level_state
 
 from nwp500.sim import (
     Commands,
     Draw,
     DrawWindow,
     Environment,
-    HeaterState,
     Loads,
     Scenario,
     Settings,
@@ -54,7 +54,7 @@ def _night(
         start=T0,
         horizon=timedelta(hours=14),
         tz="America/Los_Angeles",
-        state=HeaterState(upper_f=upper, lower_f=lower),
+        state=level_state(site_example_params(), upper, lower),
         settings=Settings(setpoint_f=130.0, mode=6, hp_lower_on_f=105.0),
         environment=Environment(ambient_f=58.0, inlet_f=55.0),
         loads=Loads(

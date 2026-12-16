@@ -701,7 +701,59 @@ the flow holds 60 seconds and then is none.
 
 **Without a record** the simulation starts from the profile the two
 probes stand for (``stratified.estimate``) and says so
-(``tank_profile_estimated``).
+(``tank_profile_estimated``): linear above the lower probe, and below it
+cooler toward the mains. The condenser wraps the tank from about a third
+of the lower probe's height up, so the water under it stays cool in a
+tank whose probes agree. On one heater's replayed layers, every three
+hours from 2026-09-25 to 2026-12-16, the share of the way from the lower
+probe's reading to the mains was, at the median:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 10 10 10 10 10
+
+   * - Height, as a share of the lower probe's
+     - 0.09
+     - 0.26
+     - 0.43
+     - 0.60
+     - 0.77
+     - 0.94
+   * - Idle, the probes together (326)
+     - 0.62
+     - 0.46
+     - 0.21
+     - 0.06
+     - 0.01
+     - 0
+   * - Idle, the lower probe a sixth of the way to the mains (49)
+     - 0.70
+     - 0.66
+     - 0.60
+     - 0.46
+     - 0.26
+     - 0.05
+   * - Compressor running (153)
+     - 0.82
+     - 0.63
+     - 0
+     - 0
+     - 0
+     - 0
+
+A run takes the idle profile to the running one over its first 40
+minutes, and it goes back with a time constant of 90 minutes after the
+run (``stratified.heated_share``). The probes read back exactly
+whatever the profile.
+
+Started from such a profile made of the part before 2026-11-01 alone, the
+six hours before 50 later recoveries, with nothing heating, ended a
+median 0.3 degF under the record's mean probe. Started level under the
+lower probe they ended 2.5 degF over: the draws and the circulation
+brought up hot water where the record's brought up cool. Started from
+the replay they ended 0.1 under. The gallons deliverable from the
+profile were within 1 to 3 of the replayed tank's on average, where the
+level profile promised 7 to 9 too many.
 
 
 Hot water at the tap

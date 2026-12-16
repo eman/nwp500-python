@@ -643,6 +643,7 @@ class _Engine:
         running_starts: bool = False,
         controller: ControllerParams | None = None,
         state: TankState | None = None,
+        heated: float = 0.0,
         resume: Resume | None = None,
     ) -> None:
         if resume is not None:
@@ -669,7 +670,9 @@ class _Engine:
         #: The tank, as the physics carries it (``_set``), and its
         #: probes, which everything else reads.
         self.tank_state: TankState = (
-            physics.estimate(upper_f, lower_f) if state is None else state
+            physics.estimate(upper_f, lower_f, start, heated)
+            if state is None
+            else state
         )
         # The probes as read: the state made of them observes them to
         # within rounding.
@@ -990,7 +993,12 @@ class _Engine:
         self._set(
             point.state
             if point.state is not None
-            else self.physics.estimate(point.upper_f, point.lower_f)
+            else self.physics.estimate(
+                point.upper_f,
+                point.lower_f,
+                point.at,
+                0.0 if self.cycle is None else 1.0,
+            )
         )
 
     def _running(self, at: datetime) -> Running:
@@ -2134,12 +2142,13 @@ def simulate(
     running_starts: bool = False,
     controller: ControllerParams | None = None,
     state: TankState | None = None,
+    heated: float = 0.0,
     resume: Resume | None = None,
 ) -> Simulation:
     """Walk the heater from ``start`` to ``until``, its reservation
     list holding ``entries``, from the tank ``state``, or with none,
     the one ``physics`` makes of the probes ``upper_f`` and ``lower_f``
-    (``Physics.estimate``).
+    (``Physics.estimate``), the compressor having ``heated`` it so far.
 
     ``draws`` are the scenario's draws (delivered gallons at their
     onsets). A coast takes the ones it spans; a recovery takes each of
@@ -2195,6 +2204,7 @@ def simulate(
         running_starts=running_starts,
         controller=controller,
         state=state,
+        heated=heated,
         resume=resume,
     ).run()
 

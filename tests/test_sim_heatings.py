@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sim_cases import days_of_draws
+from sim_cases import days_of_draws, level_state
 
 from nwp500 import sim
 from nwp500.sim import Loads
@@ -183,7 +183,7 @@ def test_a_resumed_walk_carrying_an_element_and_a_compressor() -> None:
     base = days_of_draws(1).model_copy(
         update={
             "horizon": timedelta(hours=12),
-            "state": sim.HeaterState(upper_f=130.0, lower_f=110.0),
+            "state": level_state(sim.site_example_params(), 130.0, 110.0),
             "settings": sim.Settings(
                 setpoint_f=140.0, mode=4, hp_lower_on_f=106.0
             ),

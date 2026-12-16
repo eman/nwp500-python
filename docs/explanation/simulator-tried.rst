@@ -1648,4 +1648,23 @@ record's replay leave (``HeaterState.layers_f``,
 ``sim_score.score(record=)``). :doc:`simulator`'s accuracy gives the
 same events started from the probes for comparison.
 
+
+A tank level under its lower probe (2026-12-16)
+===============================================
+
+**Tried.** The profile the two probes stand for was the lower probe's
+reading all the way to the tank's bottom.
+
+**Found.** Simulated from six hours ahead, the tank was a median 2.5
+degF too warm when the recovery began, and the recovery reached a
+temperature 20 to 30 minutes early. A draw of 10 gal from a mixed tank
+took the lower probe down 7.3 degF in the record, 1.0 in the simulation
+and 6.6 in one started from the replayed layers.
+
+**Why dropped.** The water under the condenser stays cool. The profile
+now has it so, by how far the probes are apart and how long the
+compressor has run (``stratified.estimate``).
+
+**Account.** :doc:`simulator-methodology`, "Without a record".
+
 **Account.** :doc:`simulator-methodology`, "The replay".

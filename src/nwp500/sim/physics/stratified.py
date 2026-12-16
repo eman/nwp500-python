@@ -1080,12 +1080,124 @@ def _shape(lay: Layout) -> tuple[float, ...]:
     return tuple((v - a) / (b - a) for v in s)
 
 
-def estimate(lay: Layout, upper_f: float, lower_f: float) -> TankState:
+#: The cool water under the lower probe (``estimate``): how far each
+#: height is from what the lower probe feels toward the mains, 0 to 1.
+#: The heights are shares of the lower probe's. The condenser heats from
+#: about a third of that up, so the water under it stays cool in a tank
+#: whose probes agree. Medians of one heater's layers, replayed through
+#: its recorded heating, draws and circulation (``tank_fit.replay``)
+#: every 3 h from 2026-09-25 to 12-16, 503 of them idle and 153 heating.
+#: Estimated so from the part before 2026-11-01, the six hours before 50
+#: later recoveries ended a median 0.3 degF under the record's probes,
+#: against 2.5 over with the water level under the lower probe.
+COOL_HEIGHTS = (0.085, 0.255, 0.425, 0.595, 0.765, 0.935)
+#: An idle tank's, by how far the lower probe is from the upper's
+#: reading toward the mains (the rows' first column).
+COOL_IDLE: tuple[tuple[float, tuple[float, ...]], ...] = (
+    (0.006, (0.62, 0.46, 0.21, 0.06, 0.01, 0.0)),
+    (0.086, (0.67, 0.59, 0.49, 0.33, 0.15, 0.02)),
+    (0.164, (0.70, 0.66, 0.60, 0.46, 0.26, 0.05)),
+    (0.270, (0.77, 0.74, 0.66, 0.51, 0.30, 0.07)),
+    (0.368, (0.78, 0.75, 0.70, 0.57, 0.38, 0.11)),
+)
+#: A tank's the compressor has heated for ``COOL_HEATED`` or longer: cool
+#: under the condenser alone, whatever the probes read.
+COOL_RUNNING = (0.82, 0.63, 0.0, 0.0, 0.0, 0.0)
+#: How long a run takes to heat the idle tank's cool water above the
+#: condenser's foot, and the time constant on which it comes back after
+#: the run, on the same replays.
+COOL_HEATED = timedelta(minutes=40)
+COOL_RETURNS = timedelta(minutes=90)
+
+
+def heated_share(
+    at: datetime,
+    *,
+    running: bool,
+    since: datetime | None = None,
+    stopped_at: datetime | None = None,
+) -> float:
+    """How far the tank at ``at`` is from an idle one's cool water under
+    the lower probe (0) to a heated one's (1): what the last run left of
+    it by how long ago it stopped (``stopped_at``; None, long ago), and
+    with the compressor ``running`` no less than it has made of it
+    ``since`` (None, unknown, all of it)."""
+    left = 0.0
+    if stopped_at is not None and stopped_at <= at:
+        left = math.exp(-((at - stopped_at) / COOL_RETURNS))
+    if not running:
+        return left
+    return (
+        1.0 if since is None else max(left, _unit((at - since) / COOL_HEATED))
+    )
+
+
+def _unit(x: float) -> float:
+    return min(1.0, max(0.0, x))
+
+
+def _along(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
+    """``ys`` at ``x``, linear between ``xs``, level past their ends."""
+    k = bisect_right(xs, x)
+    if k == 0:
+        return ys[0]
+    if k == len(xs):
+        return ys[-1]
+    f = (x - xs[k - 1]) / (xs[k] - xs[k - 1])
+    return ys[k - 1] + (ys[k] - ys[k - 1]) * f
+
+
+def _cool(lay: Layout, gap: float, heated: float) -> list[float]:
+    """Each layer's share of the way from the water level under the
+    lower probe to the mains, none at or over the probe's height."""
+    if lay.lower_probe <= 0.0:
+        # No water lies under a probe at the bottom.
+        return [0.0] * lay.layers
+    gaps = [g for g, _ in COOL_IDLE]
+    at_gap = [
+        _along(gap, gaps, [row[k] for _, row in COOL_IDLE])
+        for k in range(len(COOL_HEIGHTS))
+    ]
+    shares = [
+        idle + (ran - idle) * heated
+        for idle, ran in zip(at_gap, COOL_RUNNING, strict=True)
+    ]
+    heights = (*COOL_HEIGHTS, 1.0)
+    return [
+        _along(c / lay.lower_probe, heights, (*shares, 0.0))
+        for c in lay.centers
+    ]
+
+
+def estimate(
+    lay: Layout,
+    upper_f: float,
+    lower_f: float,
+    cold_f: float | None = None,
+    heated: float = 0.0,
+) -> TankState:
     """A profile the probes read as ``upper_f`` and ``lower_f``
-    (``observe``): level below the lower probe and above the lean's top
-    (``Layout.correction_top``), linear between."""
+    (``observe``): above the lower probe linear to the lean's top
+    (``Layout.correction_top``) and level over it; below, cooler toward
+    the mains at ``cold_f`` by the gap between the probes and how far the
+    compressor has ``heated`` it (``heated_share``). None for ``cold_f``,
+    or a lower probe no warmer than it: level below the lower probe.
+    Where its cool water reaches the lower probe's weights the rest is
+    moved for it, so it may not be mixed: that is the caller's."""
     felt = lower_f - lay.lower_probe_offset_f
-    return TankState(tuple(felt + (upper_f - felt) * s for s in _shape(lay)))
+    level = TankState(tuple(felt + (upper_f - felt) * s for s in _shape(lay)))
+    if cold_f is None or felt <= cold_f:
+        return level
+    gap = (upper_f - felt) / (upper_f - cold_f) if upper_f > felt else 0.0
+    cooled = TankState(
+        tuple(
+            t - max(0.0, t - cold_f) * f
+            for t, f in zip(
+                level.layers_f, _cool(lay, gap, heated), strict=True
+            )
+        )
+    )
+    return assimilate(lay, cooled, upper_f, lower_f)
 
 
 def assimilate(

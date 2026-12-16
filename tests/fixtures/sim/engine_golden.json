@@ -1,32 +1,32 @@
 {
  "coast_into_tou": {
   "fields": {
-   "heating": "a7fc6f146de2c72a",
+   "heating": "1e04c153259a884f",
    "mode_writes": "4f53cda18c2baa0c",
    "modes": "ce5a5d38e681c9b6",
-   "points": "b26eadec765800c1",
+   "points": "95f5fc67c30d4ece",
    "writes": "4f53cda18c2baa0c"
   },
-  "sha256": "ccb4a9dc1cff35a356ee6c1c2f0f95049525609541608c2e776556cdc00b914f",
+  "sha256": "d4f9a844537035a2ac503d13735f176e064f6fbab02c9a873dbc0decfa62ba47",
   "summary": {
    "heating": [
     [
-     "2026-10-05T03:50:43.053060+00:00",
+     "2026-10-05T03:03:20.581212+00:00",
      "heater",
      "upper_at_tou_open",
      "2026-10-05T05:00:00+00:00",
      "compressor",
      null,
      "horizon",
-     475.648484
+     802.536234
     ]
    ],
    "last": {
     "at": "2026-10-05T05:00:00+00:00",
-    "lower_f": 129.520626,
+    "lower_f": 133.466724,
     "mode": "heat_pump",
     "setpoint_f": 140.9,
-    "upper_f": 129.520643
+    "upper_f": 133.466742
    },
    "modes": [
     [
@@ -35,30 +35,30 @@
      "horizon"
     ]
    ],
-   "points": 125,
+   "points": 167,
    "writes": []
   }
  },
  "entries_every_mode": {
   "fields": {
-   "heating": "06ed42467c52bd6e",
+   "heating": "4d8ee496edc349f2",
    "mode_writes": "a417ab1edcec7f9b",
    "modes": "433b93ee1b350f06",
-   "points": "1780ffecd8f41bbf",
+   "points": "b563600362d16610",
    "writes": "821f72d283748b0b"
   },
-  "sha256": "7733b078614a2ab483fadf52fe6217042010b6f878b2093307e8daaf8c5ee53f",
+  "sha256": "d91c643ddbda6eb0d8248e282daab0e786ca35a0adab46d45d9af0206a81922c",
   "summary": {
    "heating": [
     [
      "2026-10-04T19:30:00+00:00",
      "write",
      null,
-     "2026-10-04T19:39:36.562500+00:00",
+     "2026-10-04T19:39:34.687500+00:00",
      "element",
      "upper",
      "target",
-     824.484375
+     821.803125
     ],
     [
      "2026-10-04T19:30:30+00:00",
@@ -68,25 +68,25 @@
      "compressor",
      null,
      "mode",
-     851.370425
+     823.895275
     ],
     [
      "2026-10-04T21:30:00+00:00",
      "write",
      null,
-     "2026-10-04T21:34:19.687500+00:00",
+     "2026-10-04T21:38:43.125000+00:00",
      "element",
      "lower",
      "target",
-     371.353125
+     748.06875
     ]
    ],
    "last": {
     "at": "2026-10-05T07:00:00+00:00",
-    "lower_f": 133.286201,
+    "lower_f": 132.832,
     "mode": "heat_pump",
     "setpoint_f": 140.9,
-    "upper_f": 139.306593
+    "upper_f": 139.291189
    },
    "modes": [
     [
@@ -115,7 +115,7 @@
      "horizon"
     ]
    ],
-   "points": 190,
+   "points": 194,
    "writes": [
     [
      "2026-10-04T19:00:00+00:00",
@@ -171,24 +171,24 @@
  },
  "raw_writes_element": {
   "fields": {
-   "heating": "5888b6755b2e8ee2",
+   "heating": "68c0c0c1e3d412de",
    "mode_writes": "71c236b6f12cfe41",
    "modes": "347ea922ad62e7ab",
-   "points": "5ecfd45d6bcf3693",
+   "points": "8beef800172d6f8d",
    "writes": "38b28717e3968940"
   },
-  "sha256": "c0e2018348868b4ad18665347706e0d39acfb4631996c0fd75b92c389b76a2f5",
+  "sha256": "4d48953c905033fab1c32f6b53e8c1e61b6fc4850670eb512d3773b3cca4952a",
   "summary": {
    "heating": [
     [
      "2026-10-04T19:00:00+00:00",
      "running",
      null,
-     "2026-10-04T19:20:10.312500+00:00",
+     "2026-10-04T19:20:09.375000+00:00",
      "element",
      "upper",
      "target",
-     1730.746875
+     1729.40625
     ],
     [
      "2026-10-04T19:00:00+00:00",
@@ -198,25 +198,25 @@
      "compressor",
      null,
      "write",
-     269.923332
+     263.10813
     ],
     [
      "2026-10-04T20:30:30+00:00",
      "write",
      null,
-     "2026-10-04T22:51:45+00:00",
+     "2026-10-04T23:00:00+00:00",
      "compressor",
      null,
-     "target",
-     983.084334
+     "cap",
+     1030.18319
     ]
    ],
    "last": {
     "at": "2026-10-05T05:00:00+00:00",
-    "lower_f": 132.554572,
+    "lower_f": 132.218442,
     "mode": "heat_pump",
     "setpoint_f": 140.9,
-    "upper_f": 136.590396
+    "upper_f": 136.30625
    },
    "modes": [
     [
@@ -235,7 +235,7 @@
      "horizon"
     ]
    ],
-   "points": 233,
+   "points": 240,
    "writes": [
     [
      "2026-10-04T19:45:00+00:00",
@@ -256,13 +256,13 @@
  },
  "recovering_draws": {
   "fields": {
-   "heating": "29ef9cf5f0c3bece",
+   "heating": "198147a2ea609568",
    "mode_writes": "4f53cda18c2baa0c",
    "modes": "ce5a5d38e681c9b6",
-   "points": "29e991c7ee9aa41b",
+   "points": "37d2a494de2e2f64",
    "writes": "4f53cda18c2baa0c"
   },
-  "sha256": "d7865a23cdd7d1934d9e0e682c76d705daae8d95a428a494b5dc3f1e7ff21305",
+  "sha256": "158e8aacb0a27882da9b3b6087ee8d57a8e43abb65e8f26f10569bda27228ec9",
   "summary": {
    "heating": [
     [
@@ -273,7 +273,7 @@
      "compressor",
      null,
      "cap",
-     1617.3625
+     1586.683908
     ],
     [
      "2026-10-05T04:00:00+00:00",
@@ -283,15 +283,15 @@
      "compressor",
      null,
      "horizon",
-     310.002466
+     308.784104
     ]
    ],
    "last": {
     "at": "2026-10-05T05:00:00+00:00",
-    "lower_f": 98.01677,
+    "lower_f": 97.524158,
     "mode": "heat_pump",
     "setpoint_f": 140.9,
-    "upper_f": 132.930887
+    "upper_f": 131.017847
    },
    "modes": [
     [
@@ -306,42 +306,42 @@
  },
  "withheld_windows": {
   "fields": {
-   "heating": "9044cc4b2f35f473",
+   "heating": "9dfe6159415ca7f9",
    "mode_writes": "4f53cda18c2baa0c",
    "modes": "8cfcacb71730221e",
-   "points": "241b37fc6eec27fc",
+   "points": "c9df7414ee0e2b38",
    "writes": "4f53cda18c2baa0c"
   },
-  "sha256": "bce5890c7d49b7c045f5b74f9aca03fed55685053f91bf5bdf9e727e88a2eb72",
+  "sha256": "69bd761b07c4fbe7e8aceb3e9a5c66254794ae498dee8549b730469912fbf1ee",
   "summary": {
    "heating": [
     [
      "2026-10-04T20:00:00+00:00",
      "heater",
      "lower",
-     "2026-10-04T23:46:46.875000+00:00",
+     "2026-10-05T00:07:22.500000+00:00",
      "compressor",
      null,
      "cap",
-     1472.034571
+     1570.297274
     ],
     [
      "2026-10-05T04:00:00+00:00",
      "heater",
      "lower",
-     "2026-10-05T07:59:23.437500+00:00",
+     "2026-10-05T07:57:25.312500+00:00",
      "compressor",
      null,
      "target",
-     1544.75248
+     1531.69273
     ]
    ],
    "last": {
     "at": "2026-10-05T09:00:00+00:00",
-    "lower_f": 140.997892,
+    "lower_f": 140.951637,
     "mode": "heat_pump",
     "setpoint_f": 140.9,
-    "upper_f": 141.11396
+    "upper_f": 141.090774
    },
    "modes": [
     [
@@ -350,7 +350,7 @@
      "horizon"
     ]
    ],
-   "points": 509,
+   "points": 526,
    "writes": []
   }
  }

@@ -55,6 +55,7 @@ from nwp500.sim.params import (
 )
 from nwp500.sim.physics import stratified as st
 from nwp500.sim.physics.heat_pump import start_hold_min
+from nwp500.sim.physics.stratified import heated_share
 from nwp500.sim.physics.water import btu_per_gal_f, heat_f
 from nwp500.sim.schedules import weekly_runs
 from nwp500.sim.tank_physics import circulation_flows, point_at
@@ -375,6 +376,7 @@ class TestThroughTheAPI:
             48.0,
             draws_on=False,
             circulation=Circulation(RUNS),
+            draw_inlet_temp_f=params.draw.mains_on(T0),
         )
         by_hand = walk(
             start=T0,
@@ -386,6 +388,7 @@ class TestThroughTheAPI:
             heater=Heater(hp_lower_on_f=105.0, element=params.element),
             physics=physics,
             stopped_at=at(-1.0),
+            heated=heated_share(T0, running=False, stopped_at=at(-1.0)),
             start_hold=lambda off: start_hold_min(params.compressor, off),
             controller=params.controller,
         )

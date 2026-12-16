@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from sim_cases import level_state
 
 from nwp500 import sim
 from nwp500.sim import api
@@ -24,9 +25,7 @@ def _scenario(inlet_f: float | None = None) -> sim.Scenario:
         start=T0,
         horizon=timedelta(hours=6),
         tz="UTC",
-        state=sim.HeaterState(
-            upper_f=118.0, lower_f=96.0, compressor_running=True
-        ),
+        state=level_state(P, 118.0, 96.0, compressor_running=True),
         settings=sim.Settings(
             setpoint_f=140.0, hp_lower_on_f=105.0, hp_lower_off_f=135.0
         ),

@@ -820,14 +820,14 @@ class TestTheHeatMapsWater:
         assert HEAT_MAP_OUT_OF_DOMAIN not in warm.reasons
 
     @pytest.mark.parametrize(
-        ("setpoint", "flagged"), [(117.0, True), (118.0, False)]
+        ("setpoint", "flagged"), [(119.0, True), (120.0, False)]
     )
     def test_a_low_setpoint_says_so(
         self, setpoint: float, flagged: bool
     ) -> None:
-        """From the heater's own 104.9 °F trigger, a recovery to 117 °F
+        """From the heater's own 104.9 °F trigger, a recovery to 119 °F
         heats with the probes' mean under the span on average; one to
-        118 °F does not."""
+        120 °F does not."""
         got = sim.simulate(
             sim.Scenario(
                 start=T0,

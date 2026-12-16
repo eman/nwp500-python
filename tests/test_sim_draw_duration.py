@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 from pydantic import ValidationError
-from sim_cases import T0
+from sim_cases import T0, level_state
 
 from nwp500 import sim
 from nwp500.sim import Draw, Loads, codec
@@ -38,7 +38,7 @@ def _scenario(draws: tuple[Draw, ...], mode: int) -> sim.Scenario:
         start=T0,
         horizon=timedelta(hours=3),
         tz="UTC",
-        state=sim.HeaterState(upper_f=130.0, lower_f=128.0),
+        state=level_state(PARAMS, 130.0, 128.0),
         settings=sim.Settings(setpoint_f=130.0, hp_lower_on_f=111.0, mode=mode),
         history=sim.History(compressor_stopped_at=T0 - timedelta(hours=3)),
         environment=sim.Environment(ambient_f=65.0, inlet_f=58.0),

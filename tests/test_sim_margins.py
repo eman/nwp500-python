@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sim_cases import level_state
 from test_sim_api import WINDOW, _peak, _scenario, at
 
 from nwp500.sim import (
@@ -241,7 +242,10 @@ def test_electric_and_no_lower_setting_count_for_neither() -> None:
 
 
 def test_a_walk_s_start_at_a_window_opening_reached_its_trigger() -> None:
+    # Level under the lower probe, so the draw leaves the start to the
+    # window.
     s = _scenario(
+        state=level_state(default_params(), 128.0, 112.0),
         schedules=Schedules(tou_enabled=True, tou_periods=_peak(23, 4)),
         loads=Loads(draws=(Draw(at=at(1), gallons=6.0),)),
     )

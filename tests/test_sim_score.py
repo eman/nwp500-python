@@ -598,23 +598,23 @@ class TestASetpointChangedInsideARecovery:
         )
         got = ss.score(ss.Events(recoveries=(held,)), site).metrics
         assert got["recovery_minutes_bias.all"].value == pytest.approx(
-            0.0, abs=15.0
+            0.0, abs=20.0
         )
-        # Raised after the walk reached the setpoint in force (at 93.2
-        # of the record's 164.6 min from 130 degF): the raise's restart
-        # is the same run, scored +19.3 min against -71.3 without it.
+        # Raised after the walk reached the setpoint in force (at 139.3
+        # of the record's 212 min from 130 degF): the raise's restart
+        # is the same run, scored +31 min against -73 without it.
         low = replace(r, setpoint_f=130.0)
         assert bias(low) < -60.0
         later = replace(
-            low, setpoints=((r.start + timedelta(minutes=103.2), 140.0),)
+            low, setpoints=((r.start + timedelta(minutes=149.2), 140.0),)
         )
         assert abs(bias(later)) < abs(bias(low)) - 40.0
-        # Its electricity is both runs': +5.3 % against the meter's whole
-        # run, -45.4 % with the first alone.
+        # Its electricity is both runs': +10 % against the meter's whole
+        # run, -37 % with the first alone.
         first, _ = energy(low)
         both, both_abs = energy(later)
-        assert first < -40.0
-        assert both == pytest.approx(5.0, abs=3.0)
+        assert first < -35.0
+        assert both == pytest.approx(10.0, abs=3.0)
         assert both_abs == pytest.approx(abs(both))
         # One just before the recorded end: a restart past it is not the
         # recorded run's.

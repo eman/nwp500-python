@@ -127,7 +127,7 @@ CASES: dict[str, dict[str, Any]] = {
     # trigger is capped.
     "coast_into_tou": _case(
         10.0,
-        upper_f=132.4,
+        upper_f=131.7,
         lower_f=118.6,
         running=False,
         stopped_at=at(-3.2),
@@ -374,8 +374,14 @@ class _SealedPhysics:
             for p in points
         ]
 
-    def estimate(self, upper_f: float, lower_f: float) -> TankState:
-        return _Sealed(self.inner.estimate(upper_f, lower_f))
+    def estimate(
+        self,
+        upper_f: float,
+        lower_f: float,
+        at: datetime | None = None,
+        heated: float = 0.0,
+    ) -> TankState:
+        return _Sealed(self.inner.estimate(upper_f, lower_f, at, heated))
 
     def observe(self, state: TankState) -> tuple[float, float]:
         return self.inner.observe(self._open(state))

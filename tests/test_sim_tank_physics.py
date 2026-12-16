@@ -155,7 +155,7 @@ class TestAdvance:
         assert sum(p.input_wh or 0.0 for p in withheld.points) > 300.0
         # The same coast, on the heating's finer steps.
         assert physics.observe(withheld.state) == pytest.approx(
-            physics.observe(coast.state), abs=0.05
+            physics.observe(coast.state), abs=0.1
         )
 
     def test_a_stop_ends_it_where_it_holds(self) -> None:

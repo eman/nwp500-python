@@ -17,9 +17,8 @@ passes ``DrawParams.mains_on``'s).
 history left them, ``sim.history``), and ``basis`` says ``layers``;
 without them, the profile the two probes stand for
 (``stratified.estimate``), and ``basis`` says ``probes``. The probes
-alone cannot say where the water below the lower one is: after a draw
-the bottom is the inlet's, which they read as no different from a tank
-that coasted.
+alone cannot say how cool the water below the lower one is: the profile
+has it as it usually is for what they read.
 
 **The delivery along a simulation** (``delivery_along``) is the top
 layer's water through the valve (``delivery_f``), so a simulation's
@@ -74,10 +73,13 @@ def _tank(
     lower_f: float,
     layers_f: Sequence[float] | None,
     lay: st.Layout | None = None,
+    inlet_f: float | None = None,
+    heated: float = 0.0,
 ) -> tuple[st.Layout, st.TankState]:
     lay = st.layout(params) if lay is None else lay
     if layers_f is None:
-        return lay, st.mix(st.estimate(lay, upper_f, lower_f))
+        cold_f = params.draw.inlet_temp_f if inlet_f is None else inlet_f
+        return lay, st.mix(st.estimate(lay, upper_f, lower_f, cold_f, heated))
     if len(layers_f) != lay.layers:
         raise ValueError(
             f"{len(layers_f)} layers given, the parameters lay out {lay.layers}"
@@ -93,14 +95,18 @@ def deliverable(
     *,
     inlet_f: float | None = None,
     layout: st.Layout | None = None,
+    heated: float = 0.0,
 ) -> Deliverable:
     """Deliverable gallons now, at the delivered line, a tenth of a
     gallon: from the tank's ``layers_f`` (the bottom first), else from
-    the profile the probes ``upper_f`` and ``lower_f`` stand for; the
-    mains at ``inlet_f``, else ``DrawParams.inlet_temp_f``. ``layout``
+    the profile the probes ``upper_f`` and ``lower_f`` stand for, the
+    compressor having ``heated`` it so far (``stratified.heated_share``);
+    the mains at ``inlet_f``, else ``DrawParams.inlet_temp_f``. ``layout``
     is ``params``' tank (``stratified.layout``), for a caller reading
     many states on the same parameters."""
-    lay, tank = _tank(params, upper_f, lower_f, layers_f, layout)
+    lay, tank = _tank(
+        params, upper_f, lower_f, layers_f, layout, inlet_f, heated
+    )
     inflow = params.draw.inlet_temp_f if inlet_f is None else inlet_f
     gal = st.deliverable_gal(
         lay,
@@ -122,6 +128,7 @@ def stored_kwh(
     *,
     line_f: float | None = None,
     net: bool = False,
+    heated: float | None = None,
 ) -> float:
     """The heat ``state``'s tank holds above ``line_f``, kWh: each
     layer warmer than the line, its gallons times the water's heat
@@ -133,11 +140,22 @@ def stored_kwh(
     temperature, °F; None, the readiness line
     (``ReadinessParams.line_f``).
 
+    ``heated`` is how far the compressor has heated the probes' profile
+    (``stratified.heated_share``); None, all the way while it runs.
+
     ``net``: the layers cooler than the line count what they are short
     of it, so the figure is the tank's heat less a tank all at the
     line's, below zero for a tank colder than that. It is the plain
     figure wherever no layer is under the line."""
-    lay, tank = _tank(params, state.upper_f, state.lower_f, state.layers_f)
+    if heated is None:
+        heated = 1.0 if state.compressor_running else 0.0
+    lay, tank = _tank(
+        params,
+        state.upper_f,
+        state.lower_f,
+        state.layers_f,
+        heated=heated,
+    )
     line = heat_f(params.readiness.line_f if line_f is None else line_f)
     above = sum(h - line if net else max(0.0, h - line) for h in tank.heats_f)
     return above * lay.layer_gal * WATER_BTU_PER_GAL_F / BTU_PER_WH / 1000.0
@@ -151,6 +169,7 @@ def within_resolution(
     gal: float,
     *,
     inlet_f: float | None = None,
+    heated: float = 0.0,
 ) -> bool:
     """Whether a probe error of ``ReadinessParams.probe_resolution_f``
     either way, on each probe on its own, would take ``deliverable``
@@ -158,8 +177,10 @@ def within_resolution(
     The layers are moved with the probes (``stratified.assimilate``),
     or the profile is made of the moved probes."""
     r = params.readiness.probe_resolution_f
-    lay, tank = _tank(params, upper_f, lower_f, layers_f)
     inflow = params.draw.inlet_temp_f if inlet_f is None else inlet_f
+    lay, tank = _tank(
+        params, upper_f, lower_f, layers_f, inlet_f=inflow, heated=heated
+    )
     line, valve = params.readiness.line_f, _valve(params)
 
     def enough(state: st.TankState) -> bool:
@@ -174,7 +195,7 @@ def within_resolution(
         if du == dl == 0.0:
             continue
         moved = (
-            st.estimate(lay, upper_f + du, lower_f + dl)
+            st.estimate(lay, upper_f + du, lower_f + dl, inflow, heated)
             if layers_f is None
             else st.assimilate(lay, tank, seen_u + du, seen_l + dl)
         )

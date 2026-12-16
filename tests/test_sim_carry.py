@@ -5,7 +5,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from sim_cases import PARAMS
+from sim_cases import PARAMS, level_state
 
 from nwp500 import sim
 from nwp500.sim import carry
@@ -275,7 +275,7 @@ class TestCarryOn:
                     update={
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
-                        "state": sim.HeaterState(upper_f=120, lower_f=lower_f),
+                        "state": level_state(PARAMS, 120, lower_f),
                         "history": sim.History(
                             compressor_stopped_at=T0 - stopped
                         ),
@@ -365,6 +365,7 @@ class TestCarryOn:
                     update={
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
+                        "state": level_state(PARAMS, 120, 118),
                         "history": sim.History(
                             compressor_stopped_at=T0 - stopped
                         ),
@@ -484,7 +485,7 @@ class TestCarryOn:
                     update={
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
-                        "state": sim.HeaterState(upper_f=120, lower_f=110.8),
+                        "state": level_state(PARAMS, 120, 110.8),
                         "history": sim.History(
                             compressor_stopped_at=T0 - stopped
                         ),
@@ -548,7 +549,7 @@ class TestCarryOn:
                         "start": at(1),
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
-                        "state": sim.HeaterState(upper_f=120, lower_f=lower_f),
+                        "state": level_state(PARAMS, 120, lower_f),
                         "schedules": schedules,
                         "history": sim.History(
                             compressor_stopped_at=at(1) - timedelta(hours=3)
@@ -727,7 +728,7 @@ class TestCarryOn:
                         "start": at(17),
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
-                        "state": sim.HeaterState(upper_f=120, lower_f=lower_f),
+                        "state": level_state(PARAMS, 120, lower_f),
                         "history": sim.History(compressor_stopped_at=at(14)),
                     }
                 ),
@@ -771,7 +772,7 @@ class TestCarryOn:
                     update={
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
-                        "state": sim.HeaterState(upper_f=120, lower_f=lower_f),
+                        "state": level_state(PARAMS, 120, lower_f),
                         "history": sim.History(
                             compressor_stopped_at=T0 - stopped
                         ),
@@ -817,7 +818,7 @@ class TestCarryOn:
                         "start": at(17),
                         "horizon": timedelta(minutes=1),
                         "loads": sim.Loads(),
-                        "state": sim.HeaterState(upper_f=120, lower_f=lower_f),
+                        "state": level_state(PARAMS, 120, lower_f),
                         "history": sim.History(compressor_stopped_at=at(14)),
                     }
                 ),

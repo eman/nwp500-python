@@ -5,7 +5,7 @@ import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sim_cases import peak
+from sim_cases import level_state, peak
 
 from nwp500 import sim
 
@@ -25,7 +25,7 @@ def _scenario(
         start=T,
         horizon=timedelta(hours=4),
         tz="UTC",
-        state=sim.HeaterState(upper_f=upper_f, lower_f=lower_f),
+        state=level_state(P, upper_f, lower_f),
         settings=sim.Settings(setpoint_f=105.0, mode=mode, hp_lower_on_f=105.0),
         environment=sim.Environment(ambient_f=60.0, inlet_f=60.0),
         schedules=peak(9, 13) if tou else sim.Schedules(),
