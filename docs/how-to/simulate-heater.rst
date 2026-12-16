@@ -1323,7 +1323,9 @@ the water falls below the line (105 degF by default).
 Without more to go on, the answer is the profile the two probes stand
 for (``basis`` ``probes``). The probes can't see the water below the
 lower one, so the profile has it as cool as it usually is for what they
-read, and warmer while the compressor runs. Give it the tank's
+read, and warmer while the compressor runs. For a run whose start you
+know (``HeaterState.compressor_running_since``), pass ``at``, the time of
+the reading, and it is as warm as that long a run makes it. Give it the tank's
 layers as its history left them (**The tank's layers**, under `Improve
 accuracy`_) and
 it reads those (``basis`` ``layers``):

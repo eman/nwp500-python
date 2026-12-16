@@ -128,6 +128,7 @@ def stored_kwh(
     *,
     line_f: float | None = None,
     net: bool = False,
+    heated: float | None = None,
 ) -> float:
     """The heat ``state``'s tank holds above ``line_f``, kWh: each
     layer warmer than the line, its gallons times the water's heat
@@ -139,16 +140,21 @@ def stored_kwh(
     temperature, °F; None, the readiness line
     (``ReadinessParams.line_f``).
 
+    ``heated`` is how far the compressor has heated the probes' profile
+    (``stratified.heated_share``); None, all the way while it runs.
+
     ``net``: the layers cooler than the line count what they are short
     of it, so the figure is the tank's heat less a tank all at the
     line's, below zero for a tank colder than that. It is the plain
     figure wherever no layer is under the line."""
+    if heated is None:
+        heated = 1.0 if state.compressor_running else 0.0
     lay, tank = _tank(
         params,
         state.upper_f,
         state.lower_f,
         state.layers_f,
-        heated=1.0 if state.compressor_running else 0.0,
+        heated=heated,
     )
     line = heat_f(params.readiness.line_f if line_f is None else line_f)
     above = sum(h - line if net else max(0.0, h - line) for h in tank.heats_f)

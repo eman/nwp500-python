@@ -386,21 +386,36 @@ def _warm(
 
 
 def _heated(
+    params: HeaterParams,
     state: HeaterState,
     at: datetime,
     history: History | None = None,
     *,
     heats: bool = True,
+    start_hold: Callable[[float | None], float] | None = None,
 ) -> float:
     """How far the compressor has heated the tank ``state``'s probes
-    stand for at ``at`` (``stratified.heated_share``): a run that has
-    not begun to heat (``heats`` False: it starts there, or holds) has
-    not yet."""
+    stand for at ``at`` (``stratified.heated_share``): by how long its
+    run has heated, past its start's hold (``start_hold``, else the
+    parameters'). A run that has not begun to heat (``heats`` False: it
+    starts there, or holds) has not yet."""
+    since = state.compressor_running_since
+    stopped = None if history is None else history.compressor_stopped_at
+    if since is not None:
+        off = None
+        if stopped is not None and stopped <= since:
+            off = (since - stopped).total_seconds() / 60.0
+        hold = (
+            start_hold_min(params.compressor, off)
+            if start_hold is None
+            else start_hold(off)
+        )
+        since += timedelta(minutes=hold)
     return heated_share(
         at,
         running=state.compressor_running and heats,
-        since=state.compressor_running_since,
-        stopped_at=None if history is None else history.compressor_stopped_at,
+        since=since,
+        stopped_at=stopped,
     )
 
 
@@ -1114,10 +1129,12 @@ def _simulate(
     # or Power Off), holds the walk's water, not probes read warm.
     warm = _warm(params, read, running_starts=running_starts)
     heated = _heated(
+        params,
         read,
         s.start,
         before,
         heats=not running_starts and running_hold <= 0.0,
+        start_hold=start_hold,
     )
     tank, estimated = _tank(physics, s.state, s.start, heated, warm)
     reasons += estimated
@@ -1316,6 +1333,7 @@ def readiness(
     *,
     inlet_f: float | None = None,
     on: date | None = None,
+    at: datetime | None = None,
 ) -> Deliverable:
     """How much hot water the tank can deliver now, in delivered gallons
     at the line (``ReadinessParams.line_f``), and what the answer rests
@@ -1323,16 +1341,23 @@ def readiness(
     ``basis`` ``layers``), else the profile its two probes stand for
     (``probes``). The mains is ``inlet_f``, else the parameters' on the
     day ``on`` (``DrawParams.mains_on``), else
-    ``DrawParams.inlet_temp_f``."""
+    ``DrawParams.inlet_temp_f``. ``at`` is when the state was read: a
+    running compressor has heated the probes' profile by how long it has
+    run (``HeaterState.compressor_running_since``); None, or its start
+    not known, as after a long run."""
     if inlet_f is None and on is not None:
         inlet_f = params.draw.mains_on(on)
+    if at is None:
+        heated = 1.0 if state.compressor_running else 0.0
+    else:
+        heated = _heated(params, state, _instant(at))
     return deliverable(
         params,
         state.upper_f,
         state.lower_f,
         state.layers_f,
         inlet_f=inlet_f,
-        heated=1.0 if state.compressor_running else 0.0,
+        heated=heated,
     )
 
 
@@ -1641,7 +1666,7 @@ def standby(
     within = [d for d in loads.draws if _drawn_in(d, start, until)]
     draws = [p for p in _pieces(within, params) if start <= p[0] < until]
     first, reasons = _tank(
-        physics, state, start, _heated(state, start, history)
+        physics, state, start, _heated(params, state, start, history)
     )
     coast = physics.advance(start, first, until, draws)
     out_of_domain_at: datetime | None = None
@@ -2180,7 +2205,7 @@ def _to_start(
             circulation=Circulation.of(s.loads, params),
         )
         tank = physics.estimate(
-            upper, lower, start, _heated(s.state, start, s.history)
+            upper, lower, start, _heated(params, s.state, start, s.history)
         )
         for g, undiluted in at_start:
             tank = physics.draw(start, tank, g, undiluted)
@@ -2625,7 +2650,7 @@ def time_to_ready(
         compressor_on=s.state.compressor_running and not disabled,
     )
     inlet = _inlet_f(s, params)
-    heated = _heated(s.state, s.start, s.history)
+    heated = _heated(params, s.state, s.start, s.history)
     now_gal = deliverable(
         params,
         tank.upper_f,
@@ -2940,7 +2965,11 @@ def forecast(
         defaults.append("compressor_stopped_at=None (the longest start hold)")
 
     first, estimated = _tank(
-        physics, state, origin, _heated(state, origin, history), (du, dl)
+        physics,
+        state,
+        origin,
+        _heated(params, state, origin, history),
+        (du, dl),
     )
 
     coasted: dict[datetime, Any] = {}
@@ -3162,7 +3191,9 @@ def active_cycle(
         defaults=[],
     )
     # The cycle is under way: its hold is over and its layers stirred.
-    tank, estimated = _tank(physics, state, at, _heated(state, at), warm)
+    tank, estimated = _tank(
+        physics, state, at, _heated(params, state, at), warm
+    )
     served = physics.recover(at, tank, stop, under_way=True)
     if not served.reached:
         raise _refusal(served)

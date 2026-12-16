@@ -188,3 +188,44 @@ def test_no_water_lies_under_a_probe_at_the_bottom() -> None:
     assert st.estimate(lay, 130.0, 120.0, COLD).layers_f == pytest.approx(
         st.estimate(lay, 130.0, 120.0).layers_f
     )
+
+
+def test_readiness_reads_how_long_the_run_has_heated() -> None:
+    def gal(minutes: float | None, at: datetime | None) -> float:
+        state = (_walk((130.0, 112.0), sim.Loads(), running=True)).state
+        if minutes is not None:
+            since = T0 - timedelta(minutes=minutes)
+            state = state.model_copy(update={"compressor_running_since": since})
+        settings = sim.Settings(setpoint_f=140.0)
+        return sim.readiness(state, settings, P, at=at).gal
+
+    assert gal(1.0, T0) < gal(300.0, T0) - 5.0
+    assert gal(300.0, T0) == gal(None, T0) == gal(1.0, None)
+
+
+def test_stored_heat_reads_how_far_the_run_has_heated() -> None:
+    state = sim.HeaterState(
+        upper_f=130.0, lower_f=125.0, compressor_running=True
+    )
+    young = sim.stored_kwh(P, state, heated=0.0)
+    assert (
+        young < sim.stored_kwh(P, state) == sim.stored_kwh(P, state, heated=1.0)
+    )
+
+
+def test_a_hold_is_not_heating() -> None:
+    """A run 31 min old that held for 30 has heated for one."""
+    s = _young(31.0)
+
+    def first(hold: float) -> tuple[float, ...] | None:
+        walk = sim.simulate(s, P, start_hold=lambda _off: hold)
+        assert walk.end_state is not None
+        assert walk.end_state.compressor_running_since == T0 - timedelta(
+            minutes=31
+        )
+        return walk.points[0].layers_f
+
+    assert first(30.0) == pytest.approx(
+        sim.simulate(_young(1.0), P).points[0].layers_f
+    )
+    assert first(0.0) != pytest.approx(first(30.0))
