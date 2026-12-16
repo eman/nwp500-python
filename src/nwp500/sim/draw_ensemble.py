@@ -274,6 +274,7 @@ def weigh(
     start_hold: Callable[[float | None], float] | None = None,
     running_hold: float = 0.0,
     running_starts: bool = False,
+    running_since: datetime | None = None,
 ) -> tuple[Weighed, ...]:
     """Each of ``scenarios`` walked on every member of ``ensemble``:
     its draws and draw windows the member's inside its span
@@ -324,6 +325,7 @@ def weigh(
                 start_hold=start_hold,
                 running_hold=running_hold,
                 running_starts=running_starts,
+                running_since=running_since,
             )
             walks.append(_judged(member, walk, params))
         out.append(Weighed(walks=tuple(walks)))

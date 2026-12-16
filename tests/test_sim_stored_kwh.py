@@ -63,7 +63,9 @@ def test_without_layers_it_reads_the_probes_profile() -> None:
 
     probes = sim.HeaterState(upper_f=138.0, lower_f=120.0)
     lay = st.layout(P)
-    profile = st.mix(st.estimate(lay, 138.0, 120.0)).layers_f
+    profile = st.mix(
+        st.estimate(lay, 138.0, 120.0, P.draw.inlet_temp_f)
+    ).layers_f
     assert sim.stored_kwh(P, probes) == pytest.approx(
         sum(LAYER_GAL * _kwh_per_gal(105.0, t) for t in profile if t > 105.0),
         rel=1e-4,

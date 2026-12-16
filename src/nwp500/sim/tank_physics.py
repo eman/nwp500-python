@@ -227,9 +227,16 @@ class Physics(Protocol):
     the core's. The tank is its state (``TankState``), which only it
     reads."""
 
-    def estimate(self, upper_f: float, lower_f: float) -> TankState:
-        """The state the probes reading ``upper_f`` and ``lower_f``
-        stand for."""
+    def estimate(
+        self,
+        upper_f: float,
+        lower_f: float,
+        at: datetime | None = None,
+        heated: float = 0.0,
+    ) -> TankState:
+        """The state the probes reading ``upper_f`` and ``lower_f`` at
+        ``at`` stand for, the compressor having ``heated`` it so far
+        (``stratified.heated_share``)."""
         ...
 
     def observe(self, state: TankState) -> tuple[float, float]:
@@ -419,8 +426,17 @@ class TankPhysics:
         self.humidity = humidity
         self.draws_on = draws_on
 
-    def estimate(self, upper_f: float, lower_f: float) -> st.TankState:
-        return st.mix(st.estimate(self.layout, upper_f, lower_f))
+    def estimate(
+        self,
+        upper_f: float,
+        lower_f: float,
+        at: datetime | None = None,
+        heated: float = 0.0,
+    ) -> st.TankState:
+        cold_f = self.draw_inlet_temp_f if at is None else self.inlet_at(at)
+        return st.mix(
+            st.estimate(self.layout, upper_f, lower_f, cold_f, heated)
+        )
 
     def at_probes(
         self, state: TankState, upper_f: float, lower_f: float

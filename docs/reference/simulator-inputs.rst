@@ -1268,9 +1268,10 @@ with. Heights are shares of the volume from the bottom.
        lower higher, after a recovery).
    * - ``tank.correction_top_height``
      - 0.75
-     - Where the probes' lean stops: a profile built from the probes,
-       and the replay's correction toward them, run level below the
-       lower probe, linear from it to here, and level above (the upper
+     - Where the probes' lean stops: the replay's correction toward
+       the probes runs level below the lower probe, linear from it to
+       here, and level above, and so does a profile built from them
+       above the lower probe (the upper
        probe's height, if lower). Not fitted: on the site's held-out
        days the upper probe through draws and the recoveries read better
        at 0.75 than at the upper probe's height, and 0.65 missed one

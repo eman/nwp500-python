@@ -49,6 +49,7 @@ from nwp500.sim.heat_pump_recovery import (
 )
 from nwp500.sim.params import HeaterParams
 from nwp500.sim.physics.heat_pump import start_hold_min
+from nwp500.sim.physics.stratified import estimate, heated_share, layout
 from nwp500.sim.tank_physics import TankPhysics
 
 T0 = datetime(2026, 10, 4, 19, 0, tzinfo=UTC)
@@ -148,6 +149,17 @@ def _by_hand(
         params.compressor.running_probes_warm_f
         if s.state.compressor_running and not kw.get("running_starts")
         else (0.0, 0.0)
+    )
+    kw.setdefault(
+        "heated",
+        heated_share(
+            s.start,
+            running=s.state.compressor_running
+            and not kw.get("running_starts")
+            and not kw.get("running_hold"),
+            since=s.state.compressor_running_since,
+            stopped_at=s.history.compressor_stopped_at,
+        ),
     )
     return walk(
         start=s.start,
@@ -502,9 +514,14 @@ class TestAModelsInputs:
             minutes=_hold(120.0) - start_hold_min(params.compressor, 120.0)
         )
         assert extra <= held.end - plain.end < extra + timedelta(minutes=1)
+        # Level under the lower probe, so the start's stir changes nothing.
+        level = estimate(layout(params), 128.0, 100.0).layers_f
         running = _scenario(
             state=HeaterState(
-                upper_f=128.0, lower_f=100.0, compressor_running=True
+                upper_f=128.0,
+                lower_f=100.0,
+                layers_f=level,
+                compressor_running=True,
             )
         )
         late = simulate(running, params, running_hold=15.0).simulation

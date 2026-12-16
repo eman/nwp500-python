@@ -254,6 +254,7 @@ def test_the_keyword_inputs_are_simulates() -> None:
         "start_hold": _four_minutes,
         "running_hold": 3.0,
         "running_starts": True,
+        "running_since": T0,
         "commands_until": T0 + timedelta(hours=9),
         "active_step": timedelta(minutes=2),
     }

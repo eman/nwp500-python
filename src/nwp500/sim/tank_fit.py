@@ -589,7 +589,9 @@ def start_state(
     with no record or none reaching back, ``estimate`` of them."""
     state = None if record is None else replay(lay, params, record, at)
     if state is None:
-        return st.mix(st.estimate(lay, upper_f, lower_f))
+        return st.mix(
+            st.estimate(lay, upper_f, lower_f, params.draw.mains_on(at.date()))
+        )
     return st.mix(st.assimilate(lay, state, upper_f, lower_f))
 
 

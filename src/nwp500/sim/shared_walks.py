@@ -35,10 +35,17 @@ class SharedTank(TankPhysics):
     def _kept(self, running: Running) -> st.Kept:
         return self._steps.setdefault(running, {})
 
-    def estimate(self, upper_f: float, lower_f: float) -> st.TankState:
-        key = ("estimate", upper_f, lower_f)
+    def estimate(
+        self,
+        upper_f: float,
+        lower_f: float,
+        at: datetime | None = None,
+        heated: float = 0.0,
+    ) -> st.TankState:
+        key = ("estimate", upper_f, lower_f, at, heated)
         if key not in self._tanks:
-            self._tanks[key] = (None, super().estimate(upper_f, lower_f))
+            made = super().estimate(upper_f, lower_f, at, heated)
+            self._tanks[key] = (None, made)
         return self._tanks[key][1]
 
     def layers(self, layers_f: Sequence[float]) -> st.TankState:

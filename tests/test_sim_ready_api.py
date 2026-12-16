@@ -974,22 +974,31 @@ class TestHeaterOnlyReadiness:
     ) -> None:
         from nwp500.sim import default_params
         from nwp500.sim.delivery import deliverable
+        from nwp500.sim.physics.stratified import heated_share
 
         p = default_params()
         r = self._ready(upper, lower)
-        gal = deliverable(p, upper, lower).gal
+        s = _scenario()
+        gal = deliverable(
+            p,
+            upper,
+            lower,
+            heated=heated_share(
+                s.start,
+                running=False,
+                stopped_at=s.history.compressor_stopped_at,
+            ),
+        ).gal
         assert gal > 0.0
         assert r.deliverable_gal == gal
         assert "tank_profile_estimated" in r.reasons
 
-    def test_a_running_heater_reads_the_same(self) -> None:
+    def test_a_running_compressor_has_heated_under_the_probe(self) -> None:
         idle = self._ready(130.0, 112.0)
-        for running in (
-            {"compressor_running": True},
-            {"element_running": True},
-        ):
-            r = self._ready(130.0, 112.0, **running)
-            assert r.deliverable_gal == idle.deliverable_gal > 0.0
+        element = self._ready(130.0, 112.0, element_running=True)
+        assert element.deliverable_gal == idle.deliverable_gal > 0.0
+        heating = self._ready(130.0, 112.0, compressor_running=True)
+        assert heating.deliverable_gal > idle.deliverable_gal + 5.0
 
 
 class TestTheProbesResolution:

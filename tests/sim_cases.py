@@ -21,7 +21,8 @@ from nwp500.sim import (
     TouPeriod,
 )
 from nwp500.sim.engine import Entry, Heater, RawWrite
-from nwp500.sim.params import params_from_document
+from nwp500.sim.params import HeaterParams, params_from_document
+from nwp500.sim.physics import stratified as st
 from nwp500.sim.tank_physics import TankPhysics
 
 T0 = datetime(2026, 10, 4, 7, 0, tzinfo=UTC)
@@ -57,6 +58,16 @@ def days_of_draws(days: int) -> Scenario:
         environment=Environment(ambient_f=65.0, inlet_f=60.0),
         loads=Loads(draws=tuple(draws)),
     )
+
+
+def level_state(
+    params: HeaterParams, upper_f: float, lower_f: float, **kw: Any
+) -> HeaterState:
+    """A tank level under its lower probe, not cool there as the
+    simulator's own profile of the probes is: for a case that sets the
+    probes' course by hand."""
+    layers = st.mix(st.estimate(st.layout(params), upper_f, lower_f)).layers_f
+    return HeaterState(upper_f=upper_f, lower_f=lower_f, layers_f=layers, **kw)
 
 
 def walk_case(seed: int, spans: tuple[int, ...] = (8, 24)) -> dict[str, Any]:

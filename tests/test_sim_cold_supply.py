@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+from sim_cases import level_state
 
 from nwp500 import sim_adapters as sa
 from nwp500.sim import Environment, Scenario, simulate
@@ -298,7 +299,7 @@ class TestTheParametersMains:
             "start": start,
             "horizon": timedelta(hours=30),
             "tz": "UTC",
-            "state": {"upper_f": 135.0, "lower_f": 110.0},
+            "state": level_state(params, 135.0, 110.0),
             "settings": {"setpoint_f": 140.0},
             "loads": {"draws": [{"at": draw, "gallons": 20.0}]},
         }
@@ -329,7 +330,7 @@ class TestTheParametersMains:
             "start": start,
             "horizon": timedelta(days=31),
             "tz": "UTC",
-            "state": {"upper_f": 135.0, "lower_f": 110.0},
+            "state": level_state(params, 135.0, 110.0),
             "settings": {"setpoint_f": 140.0, "hp_lower_on_f": 111.0},
             "loads": {
                 "windows": [

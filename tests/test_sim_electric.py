@@ -14,7 +14,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from sim_cases import PARAMS, T0, days_of_draws, peak
+from sim_cases import PARAMS, T0, days_of_draws, level_state, peak
 
 from nwp500 import sim
 from nwp500.sim import Loads
@@ -110,6 +110,9 @@ def _walk(**over: Any) -> dict[str, Any]:
             T0 - timedelta(hours=1), until + timedelta(hours=20), freq="10min"
         ),
     )
+    physics = TankPhysics(
+        PARAMS, air, 55.0, draws_on=True, low_confidence_floor=0.6
+    )
     walk: dict[str, Any] = {
         "start": T0,
         "until": until,
@@ -118,13 +121,15 @@ def _walk(**over: Any) -> dict[str, Any]:
         "lower_f": 111.6,
         "running": False,
         "heater": Heater(hp_lower_on_f=111.0, mode="electric"),
-        "physics": TankPhysics(
-            PARAMS, air, 55.0, draws_on=True, low_confidence_floor=0.6
-        ),
+        "physics": physics,
         "draws": [(T0 + timedelta(minutes=10), 6.0, False)],
         "stopped_at": T0 - timedelta(hours=3),
     }
-    return walk | over
+    walk |= over
+    level = level_state(PARAMS, walk["upper_f"], walk["lower_f"]).layers_f
+    assert level is not None
+    walk.setdefault("state", physics.layers(level))
+    return walk
 
 
 def test_a_draw_firing_the_trigger_is_met_from_the_tank_it_leaves() -> None:
@@ -275,6 +280,7 @@ def test_standby_reads_the_fallbacks_lower_trigger_where_the_walk_does() -> (
         start=s.start,
         until=s.start + timedelta(hours=24),
         settings=s.settings,
+        history=s.history,
     )
     walk = sim.simulate(
         s.model_copy(update={"horizon": timedelta(hours=24)}), params

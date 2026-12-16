@@ -97,6 +97,7 @@ from nwp500.sim.physics.stratified import (
     IDLE_STEP,
     TankState,
     energy_btu,
+    heated_share,
 )
 from nwp500.sim.physics.stratified import layout as stratified_layout
 from nwp500.sim.ready import (
@@ -384,13 +385,36 @@ def _warm(
     return (0.0, 0.0)
 
 
+def _heated(
+    state: HeaterState,
+    at: datetime,
+    history: History | None = None,
+    *,
+    heats: bool = True,
+    since: datetime | None = None,
+) -> float:
+    """How far the compressor has heated the tank ``state``'s probes
+    stand for at ``at`` (``stratified.heated_share``): a run that has
+    not begun to heat (``heats`` False: it starts there, or holds) has
+    not yet."""
+    return heated_share(
+        at,
+        running=state.compressor_running and heats,
+        since=state.compressor_running_since if since is None else since,
+        stopped_at=None if history is None else history.compressor_stopped_at,
+    )
+
+
 def _tank(
     physics: TankPhysics,
     state: HeaterState,
+    at: datetime,
+    heated: float,
     warm: tuple[float, float] = (0.0, 0.0),
 ) -> tuple[Any, list[str]]:
     """The tank at the start: its layers as given, or the physics' of
-    the probes, which says ``tank_profile_estimated``; with the probes
+    the probes at ``at``, ``heated`` so far (``_heated``), which says
+    ``tank_profile_estimated``; with the probes
     reading ``warm`` (upper, lower) °F over the water (``_warm``), the
     water so much cooler at them."""
     du, dl = warm
@@ -400,9 +424,9 @@ def _tank(
             u, lo = physics.observe(tank)
             tank = physics.at_probes(tank, u - du, lo - dl)
         return tank, []
-    return physics.estimate(state.upper_f - du, state.lower_f - dl), [
-        TANK_PROFILE_ESTIMATED
-    ]
+    return physics.estimate(
+        state.upper_f - du, state.lower_f - dl, at, heated
+    ), [TANK_PROFILE_ESTIMATED]
 
 
 def _engine_mode(mode: int) -> tuple[HeaterMode, bool]:
@@ -588,7 +612,8 @@ def _raw_writes(scenario: Scenario, reasons: list[str]) -> list[RawWrite]:
 @dataclasses.dataclass(frozen=True)
 class RunningStart:
     """How a walk takes a compressor already running at its start:
-    ``simulate``'s ``running_hold`` and ``running_starts``
+    ``simulate``'s ``running_hold``, ``running_starts`` and
+    ``running_since``
     (``running_start``). Pass it on with ``**start.kwargs()``."""
 
     #: What is left of the run's start hold at the walk's start,
@@ -597,12 +622,15 @@ class RunningStart:
     #: Whether the run starts at the walk's start, its start's stir
     #: still to come.
     running_starts: bool = False
+    #: When the run started; None, not known.
+    running_since: datetime | None = None
 
     def kwargs(self) -> dict[str, Any]:
         """``simulate``'s keyword arguments."""
         return {
             "running_hold": self.running_hold,
             "running_starts": self.running_starts,
+            "running_since": self.running_since,
         }
 
 
@@ -643,8 +671,14 @@ def running_start(
             )
     hold = start_hold_min(params.compressor, off)
     if ran == 0.0:
-        return RunningStart(running_hold=hold, running_starts=True)
-    return RunningStart(running_hold=max(0.0, hold - ran))
+        return RunningStart(
+            running_hold=hold,
+            running_starts=True,
+            running_since=run_started_at,
+        )
+    return RunningStart(
+        running_hold=max(0.0, hold - ran), running_since=run_started_at
+    )
 
 
 def deliverable_along(
@@ -708,6 +742,7 @@ def simulate(
     start_hold: Callable[[float | None], float] | None = None,
     running_hold: float = 0.0,
     running_starts: bool = False,
+    running_since: datetime | None = None,
     commands_until: datetime | None = None,
     active_step: timedelta = ACTIVE_STEP,
 ) -> SimulationResult:
@@ -735,6 +770,10 @@ def simulate(
     it, unless some of ``running_hold`` is left or ``running_starts``:
     it starts at the scenario's start (a recorded start replayed, as
     ``sim_score`` does), its heating beginning after ``running_hold``.
+    ``running_since`` is when it started (None:
+    ``HeaterState.compressor_running_since``), by which a tank made of
+    its probes is as far heated under the lower one
+    (``stratified.heated_share``); not known, as after a long run.
 
     ``inlet_measured``: the scenario's inlet (``Environment.inlet_f``) is
     the mains as measured (``cold_supply``); without it, a scenario with
@@ -776,6 +815,7 @@ def simulate(
         start_hold=start_hold,
         running_hold=running_hold,
         running_starts=running_starts,
+        running_since=running_since,
         commands_until=commands_until,
         active_step=active_step,
     )[0]
@@ -856,6 +896,7 @@ def simulate_many(
     start_hold: Callable[[float | None], float] | None = None,
     running_hold: float = 0.0,
     running_starts: bool = False,
+    running_since: datetime | None = None,
     commands_until: datetime | None = None,
     active_step: timedelta = ACTIVE_STEP,
 ) -> list[SimulationResult]:
@@ -917,6 +958,7 @@ def simulate_many(
                 start_hold=start_hold,
                 running_hold=running_hold,
                 running_starts=running_starts,
+                running_since=running_since,
                 commands_until=commands_until,
                 active_step=active_step,
                 made=shared,
@@ -962,6 +1004,7 @@ def _simulate(
     start_hold: Callable[[float | None], float] | None = None,
     running_hold: float = 0.0,
     running_starts: bool = False,
+    running_since: datetime | None = None,
     commands_until: datetime | None = None,
     active_step: timedelta = ACTIVE_STEP,
     made: _Made | None = None,
@@ -1061,12 +1104,20 @@ def _simulate(
     # A walk's end state, its resume carried or dropped (into Vacation
     # or Power Off), holds the walk's water, not probes read warm.
     warm = _warm(params, read, running_starts=running_starts)
-    tank, estimated = _tank(physics, s.state, warm)
+    heated = _heated(
+        s.state,
+        s.start,
+        s.history,
+        heats=not running_starts and running_hold <= 0.0,
+        since=running_since,
+    )
+    tank, estimated = _tank(physics, s.state, s.start, heated, warm)
     reasons += estimated
     sim = walk(
         # Made of the probes, the engine makes it, and keeps them as
         # read, less their warmth over the water.
         state=None if estimated else tank,
+        heated=heated,
         start=s.start,
         upper_f=s.state.upper_f - warm[0],
         lower_f=s.state.lower_f - warm[1],
@@ -1268,7 +1319,12 @@ def readiness(
     if inlet_f is None and on is not None:
         inlet_f = params.draw.mains_on(on)
     return deliverable(
-        params, state.upper_f, state.lower_f, state.layers_f, inlet_f=inlet_f
+        params,
+        state.upper_f,
+        state.lower_f,
+        state.layers_f,
+        inlet_f=inlet_f,
+        heated=1.0 if state.compressor_running else 0.0,
     )
 
 
@@ -1576,7 +1632,9 @@ def standby(
     )
     within = [d for d in loads.draws if _drawn_in(d, start, until)]
     draws = [p for p in _pieces(within, params) if start <= p[0] < until]
-    first, reasons = _tank(physics, state)
+    first, reasons = _tank(
+        physics, state, start, _heated(state, start, history)
+    )
     coast = physics.advance(start, first, until, draws)
     out_of_domain_at: datetime | None = None
     if draws:
@@ -2113,12 +2171,12 @@ def _to_start(
             defaults=[],
             circulation=Circulation.of(s.loads, params),
         )
+        tank = physics.estimate(
+            upper, lower, start, _heated(s.state, start, s.history)
+        )
         for g, undiluted in at_start:
-            upper, lower = physics.observe(
-                physics.draw(
-                    start, physics.estimate(upper, lower), g, undiluted
-                )
-            )
+            tank = physics.draw(start, tank, g, undiluted)
+        upper, lower = physics.observe(tank)
     return upper, lower
 
 
@@ -2558,8 +2616,14 @@ def time_to_ready(
         compressor_on=s.state.compressor_running and not disabled,
     )
     inlet = _inlet_f(s, params)
+    heated = _heated(s.state, s.start, s.history)
     now_gal = deliverable(
-        params, tank.upper_f, tank.lower_f, s.state.layers_f, inlet_f=inlet
+        params,
+        tank.upper_f,
+        tank.lower_f,
+        s.state.layers_f,
+        inlet_f=inlet,
+        heated=heated,
     )
     # The recovery and the modes' walks are only needed when the bath is
     # not ready now; with heating disabled none is scheduled either way.
@@ -2622,6 +2686,7 @@ def time_to_ready(
             s.state.layers_f,
             bath_gal,
             inlet_f=inlet,
+            heated=heated,
         ),
         params=p,
     )
@@ -2865,7 +2930,9 @@ def forecast(
     if history.compressor_stopped_at is None and not state.compressor_running:
         defaults.append("compressor_stopped_at=None (the longest start hold)")
 
-    first, estimated = _tank(physics, state, (du, dl))
+    first, estimated = _tank(
+        physics, state, origin, _heated(state, origin, history), (du, dl)
+    )
 
     coasted: dict[datetime, Any] = {}
 
@@ -3086,7 +3153,7 @@ def active_cycle(
         defaults=[],
     )
     # The cycle is under way: its hold is over and its layers stirred.
-    tank, estimated = _tank(physics, state, warm)
+    tank, estimated = _tank(physics, state, at, _heated(state, at), warm)
     served = physics.recover(at, tank, stop, under_way=True)
     if not served.reached:
         raise _refusal(served)
@@ -3186,6 +3253,7 @@ class Walker:
         start_hold: Callable[[float | None], float] | None = None,
         running_hold: float = 0.0,
         running_starts: bool = False,
+        running_since: datetime | None = None,
         active_step: timedelta = ACTIVE_STEP,
     ) -> None:
         self.scenario = scenario
@@ -3204,6 +3272,7 @@ class Walker:
         self._first: dict[str, Any] = {
             "running_hold": running_hold,
             "running_starts": running_starts,
+            "running_since": running_since,
         }
         defaults: list[str] = []
         physics = _physics(
