@@ -1150,6 +1150,9 @@ def _along(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
 def _cool(lay: Layout, gap: float, heated: float) -> list[float]:
     """Each layer's share of the way from the water level under the
     lower probe to the mains, none at or over the probe's height."""
+    if lay.lower_probe <= 0.0:
+        # No water lies under a probe at the bottom.
+        return [0.0] * lay.layers
     gaps = [g for g, _ in COOL_IDLE]
     at_gap = [
         _along(gap, gaps, [row[k] for _, row in COOL_IDLE])

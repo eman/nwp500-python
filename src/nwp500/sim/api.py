@@ -391,7 +391,6 @@ def _heated(
     history: History | None = None,
     *,
     heats: bool = True,
-    since: datetime | None = None,
 ) -> float:
     """How far the compressor has heated the tank ``state``'s probes
     stand for at ``at`` (``stratified.heated_share``): a run that has
@@ -400,7 +399,7 @@ def _heated(
     return heated_share(
         at,
         running=state.compressor_running and heats,
-        since=state.compressor_running_since if since is None else since,
+        since=state.compressor_running_since,
         stopped_at=None if history is None else history.compressor_stopped_at,
     )
 
@@ -1024,9 +1023,19 @@ def _simulate(
     resume = carried
     if resume is None and s.state.resume is not None:
         resume = Resume.from_document(json.loads(s.state.resume))
-    # The probes as read, before a start in Vacation or Power Off stops
-    # a running compressor: still read warm over the water (``_warm``).
-    read = s.state
+    if running_since is not None and s.state.compressor_running:
+        since = _instant(running_since)
+        s = s.model_copy(
+            update={
+                "state": s.state.model_copy(
+                    update={"compressor_running_since": since}
+                )
+            }
+        )
+    # The state as read, before a start in Vacation or Power Off stops a
+    # running compressor: its probes still read warm over the water
+    # (``_warm``), and the tank is as far heated as the run had it.
+    read, before = s.state, s.history
     commanded, reasons = _commanded(s, commands_until)
     if commanded != s.settings.mode:
         # Set at the start, as the heater's own settings.
@@ -1105,11 +1114,10 @@ def _simulate(
     # or Power Off), holds the walk's water, not probes read warm.
     warm = _warm(params, read, running_starts=running_starts)
     heated = _heated(
-        s.state,
+        read,
         s.start,
-        s.history,
+        before,
         heats=not running_starts and running_hold <= 0.0,
-        since=running_since,
     )
     tank, estimated = _tank(physics, s.state, s.start, heated, warm)
     reasons += estimated
@@ -2258,6 +2266,7 @@ def _next_recovery(
             upper_f=upper,
             lower_f=lower,
             compressor_running=s.state.compressor_running,
+            compressor_running_since=s.state.compressor_running_since,
             # A walk's end state's probes are its water (``_warm``).
             resume=s.state.resume if s.state.compressor_running else None,
         )

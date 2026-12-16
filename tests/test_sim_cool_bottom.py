@@ -11,6 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as hy
 
 from nwp500 import sim
+from nwp500.sim.inputs import PowerCommand
 from nwp500.sim.physics import stratified as st
 from nwp500.sim.physics.water import temp_f
 
@@ -143,3 +144,47 @@ def test_a_run_just_started_warms_the_probes_later() -> None:
         }
     )
     assert sim.simulate(given, P).points == sim.simulate(s, P, **young).points
+
+
+def _young(minutes: float) -> sim.Scenario:
+    s = _walk((125.0, 115.0), sim.Loads(), running=True)
+    since = T0 - timedelta(minutes=minutes)
+    return s.model_copy(
+        update={
+            "state": s.state.model_copy(
+                update={"compressor_running_since": since}
+            )
+        }
+    )
+
+
+def test_power_off_adds_no_heat_to_a_run_just_started() -> None:
+    s = _young(1.0)
+    off = s.model_copy(
+        update={"commands": sim.Commands(power=PowerCommand(on=False))}
+    )
+    on = sim.simulate(s, P).points[0].layers_f
+    assert on is not None
+    assert sim.simulate(off, P).points[0].layers_f == pytest.approx(on)
+
+
+def test_the_runs_start_given_is_the_end_states() -> None:
+    s = _walk((125.0, 115.0), sim.Loads(), running=True)
+    since = T0 - timedelta(minutes=1)
+    end = sim.simulate(s, P, running_since=since).end_state
+    assert end is not None
+    assert end.compressor_running
+    assert end.compressor_running_since == since
+
+
+def test_the_recovery_forecast_reads_the_runs_start() -> None:
+    young = sim.next_recovery(_young(1.0), P)
+    old = sim.next_recovery(_young(300.0), P)
+    assert young.points[-1][0] > old.points[-1][0] + timedelta(minutes=5)
+
+
+def test_no_water_lies_under_a_probe_at_the_bottom() -> None:
+    lay = replace(st.layout(P), lower_probe=0.0)
+    assert st.estimate(lay, 130.0, 120.0, COLD).layers_f == pytest.approx(
+        st.estimate(lay, 130.0, 120.0).layers_f
+    )
