@@ -1004,13 +1004,14 @@ def test_tou_turned_off_starts_a_call_waiting_for_the_close() -> None:
     assert [(h.start.at, h.start.trigger) for h in got][:1] == want
 
 
-def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
-    """A start waiting for the close, the compressor stopped just before
-    it: resumed inside the window, the start still waits out the restart
-    lockout past the close."""
+def _stopped_before_the_close(
+    *writes: CommandWrite,
+) -> tuple[sim.Scenario, datetime]:
+    """The window's scenario resumed a minute before its close, with the
+    compressor stopped two minutes before it: the start waiting for the
+    close, and when the restart lockout lets it run."""
     base = _crossed_in_window()
     params = sim.site_example_params()
-    lockout = params.controller.restart_lockout
     stopped = _CLOSE - timedelta(minutes=2)
     resumed_at = _CLOSE - timedelta(minutes=1)
     (head,) = _api_chained(
@@ -1022,10 +1023,11 @@ def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
     left = Resume.from_document(json.loads(head.end_state.resume))
     c = left.controller.compressor
     assert c.pending is not None
+    released = stopped + params.controller.restart_lockout
     c = dataclasses.replace(
         c,
         last_stop=stopped,
-        pending=dataclasses.replace(c.pending, at=stopped + lockout),
+        pending=dataclasses.replace(c.pending, at=released),
     )
     left = dataclasses.replace(
         left, controller=dataclasses.replace(left.controller, compressor=c)
@@ -1039,9 +1041,34 @@ def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
             ),
             "history": head.end_history,
             "settings": head.end_settings,
+            "commands": Commands(writes=writes),
         }
     )
-    got = sim.simulate(rest, params)
+    return rest, released
+
+
+def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
+    """A start waiting for the close, the compressor stopped just before
+    it: resumed inside the window, the start still waits out the restart
+    lockout past the close."""
+    rest, released = _stopped_before_the_close()
+    got = sim.simulate(rest, sim.site_example_params())
     assert [(h.start.at, h.start.trigger) for h in got.heating][:1] == [
-        (stopped + lockout, "lower_at_tou_close")
+        (released, "lower_at_tou_close")
+    ]
+
+
+def test_a_setpoint_change_past_the_close_keeps_a_start_in_its_lockout() -> (
+    None
+):
+    """Past the close the start waits on the restart lockout alone, and
+    a setpoint change then (under the upper zone, so the write starts
+    nothing itself) leaves it, as it leaves any start the lockout
+    holds."""
+    rest, released = _stopped_before_the_close(
+        CommandWrite(at=_CLOSE + timedelta(minutes=1), setpoint_f=135.0)
+    )
+    got = sim.simulate(rest, sim.site_example_params())
+    assert [(h.start.at, h.start.trigger) for h in got.heating][:1] == [
+        (released, "lower_at_tou_close")
     ]

@@ -1356,8 +1356,9 @@ def _setpoint(
     decides afresh: a later one that does not start the heater cancels
     a start an earlier write had set going. The heater's own, waiting
     out the lockout, stands; one waiting for a TOU window's close is
-    dropped by a change of setpoint, and the coast from here finds it
-    again if the tank still calls for it under the new one. It decides
+    dropped by a change of setpoint before the close, and the coast from
+    here finds it again if the tank still calls for it under the new
+    one. Past the close it waits on the lockout alone, and stands. It decides
     afresh whether the heat pump takes back a recovery the elements
     were finishing (``_unlatch``).
     An entry that powers the heater on in a mode taking now is judged
@@ -1394,7 +1395,11 @@ def _setpoint(
         s.pend(_write_start(s, serves))
     elif pending is not None and (
         pending.cause == "write"
-        or (pending.trigger == "lower_at_tou_close" and value != previous)
+        or (
+            pending.trigger == "lower_at_tou_close"
+            and value != previous
+            and s.in_tou()
+        )
     ):
         s.pend(None)
 
