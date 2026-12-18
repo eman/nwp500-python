@@ -1355,8 +1355,11 @@ def _setpoint(
     otherwise the write may start one (``_write_starts``). Each write
     decides afresh: a later one that does not start the heater cancels
     a start an earlier write had set going. The heater's own, waiting
-    out the lockout, stands. It decides afresh whether the heat pump
-    takes back a recovery the elements were finishing (``_unlatch``).
+    out the lockout, stands; one waiting for a TOU window's close is
+    dropped by a change of setpoint, and the coast from here finds it
+    again if the tank still calls for it under the new one. It decides
+    afresh whether the heat pump takes back a recovery the elements
+    were finishing (``_unlatch``).
     An entry that powers the heater on in a mode taking now is judged
     as a power-on, with its setpoint (``_mode_write_starts``): the
     setpoint alone starts nothing then."""
@@ -1389,7 +1392,10 @@ def _setpoint(
     pending = s.state.compressor.pending
     if _write_starts(s, value, previous):
         s.pend(_write_start(s, serves))
-    elif pending is not None and pending.cause == "write":
+    elif pending is not None and (
+        pending.cause == "write"
+        or (pending.trigger == "lower_at_tou_close" and value != previous)
+    ):
         s.pend(None)
 
 
@@ -2079,6 +2085,7 @@ def trigger_ahead(
             setpoint_f=state.setpoint_f,
             mode=state.mode.in_force,
             hold_margin_f=params.lower_hold_margin_f,
+            past_end=True,
         )
     notes = (LOWER_TRIGGER_HELD,) if held else ()
     if (

@@ -2103,12 +2103,20 @@ class _Engine:
         if at < self.until:
             self._check_availability()
         pending = self.state.compressor.pending
-        if (
+        due = (
             pending is not None
             and pending.at == at
             and at < self.until
             and not self._power_off_due(at)
-        ):
+        )
+        # A start at a TOU window's close waits for what the close and
+        # the writes there do: a mode held to it lands first.
+        at_close = (
+            due
+            and pending is not None
+            and pending.trigger == "lower_at_tou_close"
+        )
+        if due and not at_close:
             # A Power Off at the instant drops the start instead.
             self._dispatch(ctl.StartDue(at=at, tank=self._tank()))
         if at >= self.until:
@@ -2119,6 +2127,9 @@ class _Engine:
         self._fire_due(at)
         self._raw_writes(at)
         self._mode_events(at)
+        pending = self.state.compressor.pending
+        if at_close and pending is not None and pending.at == at:
+            self._dispatch(ctl.StartDue(at=at, tank=self._tank()))
 
 
 def simulate(

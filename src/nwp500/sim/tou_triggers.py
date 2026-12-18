@@ -453,11 +453,13 @@ def hold_in_doubt(
     setpoint_f: float | None = None,
     mode: str | None = None,
     hold_margin_f: float = _HOLD_MARGIN_F,
+    past_end: bool = False,
 ) -> bool:
     """Whether a start ``heater_start`` finds unheld at
     ``hold_margin_f`` would have been held by any margin over
     ``HOLD_STARTED_F``: the upper tank in the unmeasured part of the
-    bracket, so the start carries ``LOWER_TRIGGER_HELD`` too."""
+    bracket, so the start carries ``LOWER_TRIGGER_HELD`` too.
+    ``past_end`` is ``heater_start``'s."""
     if setpoint_f is None or hold_margin_f <= HOLD_STARTED_F:
         return False
     # Over the start measured there by more than its reading's tenth.
@@ -473,6 +475,7 @@ def hold_in_doubt(
         setpoint_f=setpoint_f,
         mode=mode,
         hold_margin_f=over,
+        past_end=past_end,
     )[2]
 
 

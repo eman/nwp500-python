@@ -397,16 +397,23 @@ def test_a_held_mode_lands_at_its_windows_close_when_resumed_there() -> None:
     assert _same_heating(heating, whole.heating)
 
 
-def test_a_crossing_in_a_window_starts_at_its_close_when_resumed() -> None:
-    """The lower zone crosses the setting inside a TOU window and warms
-    back over it before the close: the heater starts at the close, in
-    calls cut before it as in the walk whole. Each call that ends before
-    the close carries the start on as a pending one."""
-    t0 = datetime(2026, 10, 1, 20, 7, tzinfo=UTC)
-    close = datetime(2026, 10, 1, 21, tzinfo=UTC)
-    base = days_of_draws(1).model_copy(
+#: A TOU window from 16:00 to 21:00 UTC, entered at 20:07 with the
+#: lower zone just under its setting (104.9 °F) and warming back over
+#: it by 20:30.
+_CROSSED_AT = datetime(2026, 10, 1, 20, 7, tzinfo=UTC)
+_CLOSE = datetime(2026, 10, 1, 21, tzinfo=UTC)
+_CLOSE_CUTS = [
+    _CROSSED_AT + timedelta(minutes=3),
+    _CROSSED_AT + timedelta(minutes=23),
+    _CLOSE,
+    _CLOSE + timedelta(minutes=30),
+]
+
+
+def _crossed_in_window(*writes: CommandWrite) -> sim.Scenario:
+    return days_of_draws(1).model_copy(
         update={
-            "start": t0,
+            "start": _CROSSED_AT,
             "horizon": timedelta(minutes=93),
             "state": sim.HeaterState(
                 upper_f=138.2,
@@ -417,19 +424,22 @@ def test_a_crossing_in_a_window_starts_at_its_close_when_resumed() -> None:
                 setpoint_f=141.8, hp_lower_on_f=104.9, mode=1
             ),
             "schedules": peak(16, 21),
-            "commands": Commands(),
+            "commands": Commands(writes=writes),
             "loads": Loads(),
         }
     )
+
+
+def test_a_crossing_in_a_window_starts_at_its_close_when_resumed() -> None:
+    """The lower zone crosses the setting inside a TOU window and warms
+    back over it before the close: the heater starts at the close, in
+    calls cut before it as in the walk whole. Each call that ends before
+    the close carries the start on as a pending one."""
+    close = _CLOSE
+    base = _crossed_in_window()
     params = sim.site_example_params()
     whole = sim.simulate(base, params)
-    cuts = [
-        t0 + timedelta(minutes=3),
-        t0 + timedelta(minutes=23),
-        close,
-        close + timedelta(minutes=30),
-    ]
-    calls = _api_chained(base, params, cuts)
+    calls = _api_chained(base, params, _CLOSE_CUTS)
     # The lower zone is back over the setting at the second cut.
     assert calls[1].points[-1].lower_f > 104.9
     assert [(h.start.at, h.start.trigger) for h in whole.heating] == [
@@ -441,6 +451,37 @@ def test_a_crossing_in_a_window_starts_at_its_close_when_resumed() -> None:
         pending = resume.controller.compressor.pending
         assert pending is not None
         assert (pending.at, pending.trigger) == (close, "lower_at_tou_close")
+    _, heating = _joined([c.simulation for c in calls])
+    assert _same_heating(heating, whole.heating)
+
+
+def test_a_setpoint_change_drops_a_start_waiting_for_the_close() -> None:
+    """A setpoint lowered under the upper zone before the close: the
+    heater no longer calls for heat, so nothing starts at the close,
+    whole or resumed."""
+    base = _crossed_in_window(
+        CommandWrite(at=_CROSSED_AT + timedelta(minutes=23), setpoint_f=120.2)
+    )
+    params = sim.site_example_params()
+    whole = sim.simulate(base, params)
+    calls = _api_chained(base, params, _CLOSE_CUTS)
+    assert whole.heating == []
+    _, heating = _joined([c.simulation for c in calls])
+    assert heating == []
+
+
+def test_electric_held_to_the_close_lands_before_its_start() -> None:
+    """Electric written inside the window is held to its close, and
+    lands there before the start waiting for it: the elements answer,
+    with no compressor run of no length, whole or resumed."""
+    base = _crossed_in_window(
+        CommandWrite(at=_CROSSED_AT + timedelta(minutes=23), mode=2)
+    )
+    params = sim.site_example_params()
+    whole = sim.simulate(base, params)
+    calls = _api_chained(base, params, _CLOSE_CUTS)
+    assert all(h.end > h.start.at for h in whole.heating)
+    assert all(h.start.source != "compressor" for h in whole.heating)
     _, heating = _joined([c.simulation for c in calls])
     assert _same_heating(heating, whole.heating)
 
