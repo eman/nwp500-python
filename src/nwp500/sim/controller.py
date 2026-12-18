@@ -494,10 +494,11 @@ class HeaterTrigger(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class TriggerDeferred(Event):
-    """A trigger on the coast ahead falls in the restart lockout, and
-    its start, at ``starts_at``, beyond where this coast stops: it waits
-    as a pending start, past the walk's end too, as the heater keeps it
-    for a walk that goes on from there."""
+    """A trigger on the coast ahead starts the heater at ``starts_at``,
+    beyond where this coast stops: when the restart lockout ends, or at
+    a TOU window's close for a lower crossing inside it. It waits as a
+    pending start, past the walk's end too, as the heater keeps it for
+    a walk that goes on from there."""
 
     starts_at: datetime
     trigger: Trigger | None
@@ -1354,8 +1355,12 @@ def _setpoint(
     otherwise the write may start one (``_write_starts``). Each write
     decides afresh: a later one that does not start the heater cancels
     a start an earlier write had set going. The heater's own, waiting
-    out the lockout, stands. It decides afresh whether the heat pump
-    takes back a recovery the elements were finishing (``_unlatch``).
+    out the lockout, stands; one waiting for a TOU window's close is
+    dropped by a change of setpoint before the close, and the coast from
+    here finds it again if the tank still calls for it under the new
+    one. Past the close it waits on the lockout alone, and stands. It decides
+    afresh whether the heat pump takes back a recovery the elements
+    were finishing (``_unlatch``).
     An entry that powers the heater on in a mode taking now is judged
     as a power-on, with its setpoint (``_mode_write_starts``): the
     setpoint alone starts nothing then."""
@@ -1388,7 +1393,14 @@ def _setpoint(
     pending = s.state.compressor.pending
     if _write_starts(s, value, previous):
         s.pend(_write_start(s, serves))
-    elif pending is not None and pending.cause == "write":
+    elif pending is not None and (
+        pending.cause == "write"
+        or (
+            pending.trigger == "lower_at_tou_close"
+            and value != previous
+            and s.in_tou()
+        )
+    ):
         s.pend(None)
 
 
@@ -1787,7 +1799,8 @@ def _heater_trigger(s: _Step, ev: HeaterTrigger) -> None:
 def _trigger_deferred(s: _Step, ev: TriggerDeferred) -> None:
     """A trigger inside the restart lockout starts the compressor when
     the lockout ends (the 2026-09-23 restarts, 5 min 28 s and 5 min 31 s
-    after the stop): carried as a pending start, the earliest kept."""
+    after the stop), and a lower crossing inside a TOU window at its
+    close: carried as a pending start, the earliest kept."""
     pending = s.state.compressor.pending
     if pending is None or ev.starts_at < pending.at:
         s.pend(Start(ev.starts_at, "heater", trigger=ev.trigger))
@@ -2038,7 +2051,9 @@ def trigger_ahead(
     landed, the lower zone 5.4 °F under the setting). Nor at the instant
     a recovery ended: the trigger reads the tank it left from just after
     it. A trigger inside the restart lockout starts when the lockout
-    ends."""
+    ends. A lower crossing inside a TOU window whose close lies past the
+    coast is given at the close all the same: the walk carries it as a
+    pending start, past its own end too, as the heater keeps it."""
     if disabled(state, settings):
         return None, ()
     # Electric, or the heat pump outside its range: the elements answer
@@ -2061,6 +2076,7 @@ def trigger_ahead(
         setpoint_f=state.setpoint_f,
         mode=state.mode.in_force,
         hold_margin_f=params.lower_hold_margin_f,
+        past_end=True,
     )
     # The lower trigger held by an upper zone well above the setpoint
     # rests on two days, its margin on a bracket: a start with the upper
@@ -2074,6 +2090,7 @@ def trigger_ahead(
             setpoint_f=state.setpoint_f,
             mode=state.mode.in_force,
             hold_margin_f=params.lower_hold_margin_f,
+            past_end=True,
         )
     notes = (LOWER_TRIGGER_HELD,) if held else ()
     if (
@@ -2107,6 +2124,7 @@ def trigger_ahead(
             setpoint_f=state.setpoint_f,
             mode=state.mode.in_force,
             hold_margin_f=params.lower_hold_margin_f,
+            past_end=True,
         )
     if at is not None and elements:
         # The elements answer the call, with no lockout to wait out,

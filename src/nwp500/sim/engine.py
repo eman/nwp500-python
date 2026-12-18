@@ -826,6 +826,29 @@ class _Engine:
             self.queue.append((fires, len(self.writes)))
             self.writes.append(w)
 
+    def _close_start_to_windows(self) -> None:
+        """A start carried on to a TOU window's close goes to the close
+        of the window this walk begins in, by its own windows: with none
+        (TOU turned off, say) the call for heat stands now. Either waits
+        out the restart lockout."""
+        c = self.state.compressor
+        pending = c.pending
+        if (
+            pending is None
+            or pending.trigger != "lower_at_tou_close"
+            or pending.at <= self.t
+        ):
+            return
+        window = window_at(self.t, self.windows)
+        due = ctl.not_before(
+            self.state, self.params, self.t if window is None else window[1]
+        )
+        if due != pending.at:
+            self.state = replace(
+                self.state,
+                compressor=replace(c, pending=replace(pending, at=due)),
+            )
+
     def _restore(self, resume: Resume, carried: list[HeatingInterval]) -> None:
         """The heater as a walk that ended at the start left it: its
         intervals running then carried on, each charged from here."""
@@ -841,6 +864,7 @@ class _Engine:
         if held is not None:
             assert resume.held_write is not None
             self.mode_writes.append(replace(resume.held_write))
+        self._close_start_to_windows()
         self.sp = resume.setpoint_f
         self.mode = resume.mode
         if resume.cycle is not None:
@@ -1894,10 +1918,12 @@ class _Engine:
             element_at = None
         if own is not None:
             if own.starts_at >= stretch.end:
-                # Inside the restart lockout, starting past this
-                # segment: carried to it as a pending start, the instant
-                # it is due at, since a later segment's coast may begin
-                # outside the window it fired in. Not one the element's
+                # Starting past this segment, inside the restart
+                # lockout or at a TOU window's close: carried to it as a
+                # pending start, the instant it is due at, since a later
+                # segment's coast may begin outside the window it fired
+                # in, or with the lower zone warmed back over the
+                # setting. Not one the element's
                 # start comes first to: the tank is not the coast's
                 # after it.
                 if element_at is None or own.trigger_at < element_at:
@@ -2101,12 +2127,20 @@ class _Engine:
         if at < self.until:
             self._check_availability()
         pending = self.state.compressor.pending
-        if (
+        due = (
             pending is not None
             and pending.at == at
             and at < self.until
             and not self._power_off_due(at)
-        ):
+        )
+        # A start at a TOU window's close waits for what the close and
+        # the writes there do: a mode held to it lands first.
+        at_close = (
+            due
+            and pending is not None
+            and pending.trigger == "lower_at_tou_close"
+        )
+        if due and not at_close:
             # A Power Off at the instant drops the start instead.
             self._dispatch(ctl.StartDue(at=at, tank=self._tank()))
         if at >= self.until:
@@ -2117,6 +2151,9 @@ class _Engine:
         self._fire_due(at)
         self._raw_writes(at)
         self._mode_events(at)
+        pending = self.state.compressor.pending
+        if at_close and pending is not None and pending.at == at:
+            self._dispatch(ctl.StartDue(at=at, tank=self._tank()))
 
 
 def simulate(

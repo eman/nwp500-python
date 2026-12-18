@@ -397,6 +397,95 @@ def test_a_held_mode_lands_at_its_windows_close_when_resumed_there() -> None:
     assert _same_heating(heating, whole.heating)
 
 
+#: A TOU window from 16:00 to 21:00 UTC, entered at 20:07 with the
+#: lower zone just under its setting (104.9 °F) and warming back over
+#: it by 20:30.
+_CROSSED_AT = datetime(2026, 10, 1, 20, 7, tzinfo=UTC)
+_CLOSE = datetime(2026, 10, 1, 21, tzinfo=UTC)
+_CLOSE_CUTS = [
+    _CROSSED_AT + timedelta(minutes=3),
+    _CROSSED_AT + timedelta(minutes=23),
+    _CLOSE,
+    _CLOSE + timedelta(minutes=30),
+]
+
+
+def _crossed_in_window(*writes: CommandWrite) -> sim.Scenario:
+    return days_of_draws(1).model_copy(
+        update={
+            "start": _CROSSED_AT,
+            "horizon": timedelta(minutes=93),
+            "state": sim.HeaterState(
+                upper_f=138.2,
+                lower_f=104.72,
+                layers_f=(80, 85, 90, 95, 97, 99, 114, 126, 132, 137, 139, 140),
+            ),
+            "settings": sim.Settings(
+                setpoint_f=141.8, hp_lower_on_f=104.9, mode=1
+            ),
+            "schedules": peak(16, 21),
+            "commands": Commands(writes=writes),
+            "loads": Loads(),
+        }
+    )
+
+
+def test_a_crossing_in_a_window_starts_at_its_close_when_resumed() -> None:
+    """The lower zone crosses the setting inside a TOU window and warms
+    back over it before the close: the heater starts at the close, in
+    calls cut before it as in the walk whole. Each call that ends before
+    the close carries the start on as a pending one."""
+    close = _CLOSE
+    base = _crossed_in_window()
+    params = sim.site_example_params()
+    whole = sim.simulate(base, params)
+    calls = _api_chained(base, params, _CLOSE_CUTS)
+    # The lower zone is back over the setting at the second cut.
+    assert calls[1].points[-1].lower_f > 104.9
+    assert [(h.start.at, h.start.trigger) for h in whole.heating] == [
+        (close, "lower_at_tou_close")
+    ]
+    for call in calls[:3]:
+        resume = call.simulation.resume
+        assert resume is not None
+        pending = resume.controller.compressor.pending
+        assert pending is not None
+        assert (pending.at, pending.trigger) == (close, "lower_at_tou_close")
+    _, heating = _joined([c.simulation for c in calls])
+    assert _same_heating(heating, whole.heating)
+
+
+def test_a_setpoint_change_drops_a_start_waiting_for_the_close() -> None:
+    """A setpoint lowered under the upper zone before the close: the
+    heater no longer calls for heat, so nothing starts at the close,
+    whole or resumed."""
+    base = _crossed_in_window(
+        CommandWrite(at=_CROSSED_AT + timedelta(minutes=23), setpoint_f=120.2)
+    )
+    params = sim.site_example_params()
+    whole = sim.simulate(base, params)
+    calls = _api_chained(base, params, _CLOSE_CUTS)
+    assert whole.heating == []
+    _, heating = _joined([c.simulation for c in calls])
+    assert heating == []
+
+
+def test_electric_held_to_the_close_lands_before_its_start() -> None:
+    """Electric written inside the window is held to its close, and
+    lands there before the start waiting for it: the elements answer,
+    with no compressor run of no length, whole or resumed."""
+    base = _crossed_in_window(
+        CommandWrite(at=_CROSSED_AT + timedelta(minutes=23), mode=2)
+    )
+    params = sim.site_example_params()
+    whole = sim.simulate(base, params)
+    calls = _api_chained(base, params, _CLOSE_CUTS)
+    assert all(h.end > h.start.at for h in whole.heating)
+    assert all(h.start.source != "compressor" for h in whole.heating)
+    _, heating = _joined([c.simulation for c in calls])
+    assert _same_heating(heating, whole.heating)
+
+
 @pytest.mark.parametrize("mode", [5, 6])
 def test_into_vacation_or_power_off_the_walk_starts_afresh(mode: int) -> None:
     """A recovery running at a call's end, the next call in Vacation or
@@ -893,3 +982,93 @@ def test_an_engine_resume_powered_off_goes_on_only_into_power_off() -> None:
     )
     assert off.carries(heating_disabled=True, powered_off=True)
     assert not off.carries(heating_disabled=False, powered_off=False)
+
+
+def test_tou_turned_off_starts_a_call_waiting_for_the_close() -> None:
+    """A step that turns TOU off with a start waiting for the window's
+    close starts it at the step's start, whether that step runs to the
+    end or is cut again before the old close."""
+    base = _crossed_in_window()
+    params = sim.site_example_params()
+    walker = sim.Walker(base, params)
+    cut = _CROSSED_AT + timedelta(minutes=23)
+    head = walker.step(None, cut)
+    off = Commands(tou_enabled=False)
+    whole = walker.step(head, base.until, commands=off)
+    part = walker.step(head, _CLOSE, commands=off)
+    rest = walker.step(part, base.until)
+    assert head.result.heating == []
+    want = [(cut, "lower_at_tou_close")]
+    assert [(h.start.at, h.start.trigger) for h in whole.result.heating] == want
+    got = [*part.result.heating, *rest.result.heating]
+    assert [(h.start.at, h.start.trigger) for h in got][:1] == want
+
+
+def _stopped_before_the_close(
+    *writes: CommandWrite,
+) -> tuple[sim.Scenario, datetime]:
+    """The window's scenario resumed a minute before its close, with the
+    compressor stopped two minutes before it: the start waiting for the
+    close, and when the restart lockout lets it run."""
+    base = _crossed_in_window()
+    params = sim.site_example_params()
+    stopped = _CLOSE - timedelta(minutes=2)
+    resumed_at = _CLOSE - timedelta(minutes=1)
+    (head,) = _api_chained(
+        base.model_copy(update={"horizon": resumed_at - _CROSSED_AT}),
+        params,
+        [],
+    )
+    assert head.end_state is not None and head.end_state.resume is not None
+    left = Resume.from_document(json.loads(head.end_state.resume))
+    c = left.controller.compressor
+    assert c.pending is not None
+    released = stopped + params.controller.restart_lockout
+    c = dataclasses.replace(
+        c,
+        last_stop=stopped,
+        pending=dataclasses.replace(c.pending, at=released),
+    )
+    left = dataclasses.replace(
+        left, controller=dataclasses.replace(left.controller, compressor=c)
+    )
+    rest = base.model_copy(
+        update={
+            "start": resumed_at,
+            "horizon": base.until - resumed_at,
+            "state": head.end_state.model_copy(
+                update={"resume": json.dumps(left.to_document())}
+            ),
+            "history": head.end_history,
+            "settings": head.end_settings,
+            "commands": Commands(writes=writes),
+        }
+    )
+    return rest, released
+
+
+def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
+    """A start waiting for the close, the compressor stopped just before
+    it: resumed inside the window, the start still waits out the restart
+    lockout past the close."""
+    rest, released = _stopped_before_the_close()
+    got = sim.simulate(rest, sim.site_example_params())
+    assert [(h.start.at, h.start.trigger) for h in got.heating][:1] == [
+        (released, "lower_at_tou_close")
+    ]
+
+
+def test_a_setpoint_change_past_the_close_keeps_a_start_in_its_lockout() -> (
+    None
+):
+    """Past the close the start waits on the restart lockout alone, and
+    a setpoint change then (under the upper zone, so the write starts
+    nothing itself) leaves it, as it leaves any start the lockout
+    holds."""
+    rest, released = _stopped_before_the_close(
+        CommandWrite(at=_CLOSE + timedelta(minutes=1), setpoint_f=135.0)
+    )
+    got = sim.simulate(rest, sim.site_example_params())
+    assert [(h.start.at, h.start.trigger) for h in got.heating][:1] == [
+        (released, "lower_at_tou_close")
+    ]

@@ -322,6 +322,23 @@ class TestTheCompressor:
         assert ahead is not None and ahead.trigger == "lower"
         assert ahead.trigger_at == at(20)
 
+    def test_a_start_at_a_close_past_the_coast_is_noted_held(self) -> None:
+        """A lower crossing in a TOU window whose close lies past the
+        coast starts the heater at the close, with the upper zone inside
+        the unmeasured bracket noted as it is on a coast through it."""
+        st = fresh(setpoint=120.2)
+        window = settings(windows=[(at(-10), at(60))])
+        short = [(T0, 128.2, 104.0), (at(10), 128.2, 103.0)]
+        through = [*short, (at(70), 128.2, 102.0)]
+        for coast in (short, through):
+            ahead, found = trigger_ahead(st, window, P, coast, [], T0)
+            assert ahead is not None
+            assert (ahead.starts_at, ahead.trigger) == (
+                at(60),
+                "lower_at_tou_close",
+            )
+            assert found == (LOWER_TRIGGER_HELD,)
+
     def test_the_lower_trigger_waits_only_at_the_margin_or_more_above(
         self,
     ) -> None:

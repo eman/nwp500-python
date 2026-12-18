@@ -24,6 +24,13 @@ Fixed
   ``sim.running_start`` carries when the run started to ``simulate``
   (``running_since``), and a tank made of its probes is as far heated
   under the lower one.
+- **A lower crossing inside a TOU window starts the heater at the close
+  in a walk resumed before it.** A walk that ended inside the window
+  dropped the crossing, and one resumed from its end found none once the
+  lower zone had warmed back over the setting, so the heater never
+  started at the close. The start is now carried in the resume as a
+  pending one, as a start held by the restart lockout already is, and a
+  chain of resumed walks starts where the walk whole does.
 
 Version 9.16.5 (2026-12-15)
 ===========================
