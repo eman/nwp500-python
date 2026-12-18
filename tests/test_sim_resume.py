@@ -1002,3 +1002,46 @@ def test_tou_turned_off_starts_a_call_waiting_for_the_close() -> None:
     assert [(h.start.at, h.start.trigger) for h in whole.result.heating] == want
     got = [*part.result.heating, *rest.result.heating]
     assert [(h.start.at, h.start.trigger) for h in got][:1] == want
+
+
+def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
+    """A start waiting for the close, the compressor stopped just before
+    it: resumed inside the window, the start still waits out the restart
+    lockout past the close."""
+    base = _crossed_in_window()
+    params = sim.site_example_params()
+    lockout = params.controller.restart_lockout
+    stopped = _CLOSE - timedelta(minutes=2)
+    resumed_at = _CLOSE - timedelta(minutes=1)
+    (head,) = _api_chained(
+        base.model_copy(update={"horizon": resumed_at - _CROSSED_AT}),
+        params,
+        [],
+    )
+    assert head.end_state is not None and head.end_state.resume is not None
+    left = Resume.from_document(json.loads(head.end_state.resume))
+    c = left.controller.compressor
+    assert c.pending is not None
+    c = dataclasses.replace(
+        c,
+        last_stop=stopped,
+        pending=dataclasses.replace(c.pending, at=stopped + lockout),
+    )
+    left = dataclasses.replace(
+        left, controller=dataclasses.replace(left.controller, compressor=c)
+    )
+    rest = base.model_copy(
+        update={
+            "start": resumed_at,
+            "horizon": base.until - resumed_at,
+            "state": head.end_state.model_copy(
+                update={"resume": json.dumps(left.to_document())}
+            ),
+            "history": head.end_history,
+            "settings": head.end_settings,
+        }
+    )
+    got = sim.simulate(rest, params)
+    assert [(h.start.at, h.start.trigger) for h in got.heating][:1] == [
+        (stopped + lockout, "lower_at_tou_close")
+    ]

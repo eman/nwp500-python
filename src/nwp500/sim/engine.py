@@ -829,8 +829,8 @@ class _Engine:
     def _close_start_to_windows(self) -> None:
         """A start carried on to a TOU window's close goes to the close
         of the window this walk begins in, by its own windows: with none
-        (TOU turned off, say) the call for heat stands now, after the
-        restart lockout."""
+        (TOU turned off, say) the call for heat stands now. Either waits
+        out the restart lockout."""
         c = self.state.compressor
         pending = c.pending
         if (
@@ -840,10 +840,8 @@ class _Engine:
         ):
             return
         window = window_at(self.t, self.windows)
-        due = (
-            ctl.not_before(self.state, self.params, self.t)
-            if window is None
-            else window[1]
+        due = ctl.not_before(
+            self.state, self.params, self.t if window is None else window[1]
         )
         if due != pending.at:
             self.state = replace(
