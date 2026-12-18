@@ -982,3 +982,23 @@ def test_an_engine_resume_powered_off_goes_on_only_into_power_off() -> None:
     )
     assert off.carries(heating_disabled=True, powered_off=True)
     assert not off.carries(heating_disabled=False, powered_off=False)
+
+
+def test_tou_turned_off_starts_a_call_waiting_for_the_close() -> None:
+    """A step that turns TOU off with a start waiting for the window's
+    close starts it at the step's start, whether that step runs to the
+    end or is cut again before the old close."""
+    base = _crossed_in_window()
+    params = sim.site_example_params()
+    walker = sim.Walker(base, params)
+    cut = _CROSSED_AT + timedelta(minutes=23)
+    head = walker.step(None, cut)
+    off = Commands(tou_enabled=False)
+    whole = walker.step(head, base.until, commands=off)
+    part = walker.step(head, _CLOSE, commands=off)
+    rest = walker.step(part, base.until)
+    assert head.result.heating == []
+    want = [(cut, "lower_at_tou_close")]
+    assert [(h.start.at, h.start.trigger) for h in whole.result.heating] == want
+    got = [*part.result.heating, *rest.result.heating]
+    assert [(h.start.at, h.start.trigger) for h in got][:1] == want
