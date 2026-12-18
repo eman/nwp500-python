@@ -335,6 +335,14 @@ class TestRise:
         st.floats(0.0, 2000.0),
         st.floats(0.0, 30.0),
     )
+    # A plume so thin it moves the layers above the element by less
+    # than ``temp_f``'s rounding.
+    @example(
+        S.TankState((40.0,) * 11 + (41.0,)),
+        "upper",
+        1.0,
+        3.557909933270506e-13,
+    )
     def test_what_goes_in_is_kept(
         self, state: S.TankState, zone: S.Zone, btu: float, gal: float
     ) -> None:

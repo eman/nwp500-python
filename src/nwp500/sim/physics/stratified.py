@@ -486,7 +486,10 @@ def mix(state: TankState) -> TankState:
 def _reheated(state: TankState, heats: Sequence[float]) -> TankState:
     """``state`` with its layers' heats moved to ``heats``, then mixed. A
     layer whose heat is as it was (none put in, or too little to move
-    it) keeps its temperature exactly."""
+    it) keeps its temperature exactly, and one whose heat rose (fell)
+    reads no cooler (warmer) than it was: ``temp_f`` of a heat moved by
+    less than its rounding can land on the other side, an inversion
+    ``mix`` would level into the layers below."""
     temps: list[float] = []
     made: list[float] = []
     for h, h0, t in zip(heats, state.heats_f, state.layers_f, strict=True):
@@ -494,7 +497,7 @@ def _reheated(state: TankState, heats: Sequence[float]) -> TankState:
             temps.append(t)
             made.append(h0)
         else:
-            moved = temp_f(h)
+            moved = max(temp_f(h), t) if h > h0 else min(temp_f(h), t)
             temps.append(moved)
             made.append(heat_f(moved))
     return mix(_made(tuple(temps), tuple(made)))

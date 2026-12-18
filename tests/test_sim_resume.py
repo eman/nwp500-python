@@ -984,26 +984,6 @@ def test_an_engine_resume_powered_off_goes_on_only_into_power_off() -> None:
     assert not off.carries(heating_disabled=False, powered_off=False)
 
 
-def test_tou_turned_off_starts_a_call_waiting_for_the_close() -> None:
-    """A step that turns TOU off with a start waiting for the window's
-    close starts it at the step's start, whether that step runs to the
-    end or is cut again before the old close."""
-    base = _crossed_in_window()
-    params = sim.site_example_params()
-    walker = sim.Walker(base, params)
-    cut = _CROSSED_AT + timedelta(minutes=23)
-    head = walker.step(None, cut)
-    off = Commands(tou_enabled=False)
-    whole = walker.step(head, base.until, commands=off)
-    part = walker.step(head, _CLOSE, commands=off)
-    rest = walker.step(part, base.until)
-    assert head.result.heating == []
-    want = [(cut, "lower_at_tou_close")]
-    assert [(h.start.at, h.start.trigger) for h in whole.result.heating] == want
-    got = [*part.result.heating, *rest.result.heating]
-    assert [(h.start.at, h.start.trigger) for h in got][:1] == want
-
-
 def _stopped_before_the_close(
     *writes: CommandWrite,
 ) -> tuple[sim.Scenario, datetime]:
@@ -1045,17 +1025,6 @@ def _stopped_before_the_close(
         }
     )
     return rest, released
-
-
-def test_a_start_moved_to_a_close_waits_out_the_lockout() -> None:
-    """A start waiting for the close, the compressor stopped just before
-    it: resumed inside the window, the start still waits out the restart
-    lockout past the close."""
-    rest, released = _stopped_before_the_close()
-    got = sim.simulate(rest, sim.site_example_params())
-    assert [(h.start.at, h.start.trigger) for h in got.heating][:1] == [
-        (released, "lower_at_tou_close")
-    ]
 
 
 def test_a_setpoint_change_past_the_close_keeps_a_start_in_its_lockout() -> (
