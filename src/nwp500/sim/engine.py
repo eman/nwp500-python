@@ -826,29 +826,6 @@ class _Engine:
             self.queue.append((fires, len(self.writes)))
             self.writes.append(w)
 
-    def _close_start_to_windows(self) -> None:
-        """A start carried on to a TOU window's close goes to the close
-        of the window this walk begins in, by its own windows: with none
-        (TOU turned off, say) the call for heat stands now. Either waits
-        out the restart lockout."""
-        c = self.state.compressor
-        pending = c.pending
-        if (
-            pending is None
-            or pending.trigger != "lower_at_tou_close"
-            or pending.at <= self.t
-        ):
-            return
-        window = window_at(self.t, self.windows)
-        due = ctl.not_before(
-            self.state, self.params, self.t if window is None else window[1]
-        )
-        if due != pending.at:
-            self.state = replace(
-                self.state,
-                compressor=replace(c, pending=replace(pending, at=due)),
-            )
-
     def _restore(self, resume: Resume, carried: list[HeatingInterval]) -> None:
         """The heater as a walk that ended at the start left it: its
         intervals running then carried on, each charged from here."""
@@ -864,7 +841,6 @@ class _Engine:
         if held is not None:
             assert resume.held_write is not None
             self.mode_writes.append(replace(resume.held_write))
-        self._close_start_to_windows()
         self.sp = resume.setpoint_f
         self.mode = resume.mode
         if resume.cycle is not None:
@@ -2134,7 +2110,10 @@ class _Engine:
             and not self._power_off_due(at)
         )
         # A start at a TOU window's close waits for what the close and
-        # the writes there do: a mode held to it lands first.
+        # the writes there do, as the instant's other writes come before
+        # the heater's own: a mode held to it lands first. Assumed: no
+        # mode held to a close with a start waiting has been seen
+        # (measured to 2026-12-17).
         at_close = (
             due
             and pending is not None

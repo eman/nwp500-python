@@ -243,9 +243,14 @@ def autonomous_start(
     """The first instant the heater would start itself, and why.
 
     The lower crossing is ``threshold_crossing``'s; one inside a window
-    waits for its close, and is dropped if the close lies beyond the
-    projection, unless ``past_end``: then the start at the close is
-    given past it, for a walk that carries it on as a pending start.
+    waits for its close, even with the lower tank warmed back over the
+    setting by then: on 2026-09-28 in ``HEAT_PUMP`` at 141.8 °F the
+    lower tank was at or under its 104.9 °F setting from 18:21 to 19:12,
+    over it for the 1 h 48 min after, 106.5 °F at the 21:00 close, and
+    the compressor started at 21:00:33. A crossing is dropped if the
+    close lies beyond the projection, unless ``past_end``: then the
+    start at the close is given past it, for a walk that carries it on
+    as a pending start.
     Inside each window, from its opening or the projection's start if
     later, the heater starts at the first instant the upper
     tank is more than ``UPPER_DEFICIT_F`` below ``setpoint_f``

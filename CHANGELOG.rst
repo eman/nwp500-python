@@ -30,7 +30,13 @@ Fixed
   lower zone had warmed back over the setting, so the heater never
   started at the close. The start is now carried in the resume as a
   pending one, as a start held by the restart lockout already is, and a
-  chain of resumed walks starts where the walk whole does.
+  chain of resumed walks starts where the walk whole does. That the
+  heater starts at the close with the lower zone back over the setting
+  is measured (2026-09-28: 106.5 degF at the close, compressor started at
+  21:00:33). Two rules for the waiting start are assumed, as nothing has
+  measured them: a setpoint change before the close drops it, and the
+  coast from the write finds it again if the tank still calls for heat;
+  a mode held to the close (Electric, say) lands before it starts.
 
 Version 9.16.5 (2026-12-15)
 ===========================

@@ -1358,9 +1358,12 @@ def _setpoint(
     out the lockout, stands; one waiting for a TOU window's close is
     dropped by a change of setpoint before the close, and the coast from
     here finds it again if the tank still calls for it under the new
-    one. Past the close it waits on the lockout alone, and stands. It decides
-    afresh whether the heat pump takes back a recovery the elements
-    were finishing (``_unlatch``).
+    one. That is *assumed*: no setpoint change has landed inside a
+    window with a start waiting (measured to 2026-12-17); it keeps what
+    a walk did before it carried the start on. Past the close the start
+    waits on the lockout alone, and stands. It decides afresh whether
+    the heat pump takes back a recovery the elements were finishing
+    (``_unlatch``).
     An entry that powers the heater on in a mode taking now is judged
     as a power-on, with its setpoint (``_mode_write_starts``): the
     setpoint alone starts nothing then."""
