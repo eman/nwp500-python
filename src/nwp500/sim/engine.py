@@ -1894,10 +1894,12 @@ class _Engine:
             element_at = None
         if own is not None:
             if own.starts_at >= stretch.end:
-                # Inside the restart lockout, starting past this
-                # segment: carried to it as a pending start, the instant
-                # it is due at, since a later segment's coast may begin
-                # outside the window it fired in. Not one the element's
+                # Starting past this segment, inside the restart
+                # lockout or at a TOU window's close: carried to it as a
+                # pending start, the instant it is due at, since a later
+                # segment's coast may begin outside the window it fired
+                # in, or with the lower zone warmed back over the
+                # setting. Not one the element's
                 # start comes first to: the tank is not the coast's
                 # after it.
                 if element_at is None or own.trigger_at < element_at:

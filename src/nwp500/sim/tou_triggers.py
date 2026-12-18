@@ -238,13 +238,16 @@ def autonomous_start(
     lower_waits_for_upper_short: bool = False,
     drop_starts: bool = False,
     hold_margin_f: float = _HOLD_MARGIN_F,
+    past_end: bool = False,
 ) -> tuple[datetime | None, Trigger | None]:
     """The first instant the heater would start itself, and why.
 
     The lower crossing is ``threshold_crossing``'s; one inside a window
     waits for its close, and is dropped if the close lies beyond the
-    projection. Inside each window, from its opening or the projection's
-    start if later, the heater starts at the first instant the upper
+    projection, unless ``past_end``: then the start at the close is
+    given past it, for a walk that carries it on as a pending start.
+    Inside each window, from its opening or the projection's start if
+    later, the heater starts at the first instant the upper
     tank is more than ``UPPER_DEFICIT_F`` below ``setpoint_f``
     (``upper_at_tou_open``; the trajectory is a coast, so the compressor
     is off). A projection that begins inside a window already past that
@@ -333,7 +336,7 @@ def autonomous_start(
         inside = next((w for w in windows if w[0] <= lower_at < w[1]), None)
         if inside is None:
             found.append((lower_at, "lower"))
-        elif inside[1] <= end:
+        elif inside[1] <= end or past_end:
             found.append((inside[1], "lower_at_tou_close"))
     if setpoint_f is not None and math.isfinite(setpoint_f):
         line = setpoint_f - UPPER_DEFICIT_F
@@ -392,6 +395,7 @@ def heater_start(
     setpoint_f: float | None = None,
     mode: str | None = None,
     hold_margin_f: float = _HOLD_MARGIN_F,
+    past_end: bool = False,
 ) -> tuple[datetime | None, Trigger | None, bool]:
     """When the heater would start itself, as both a standby forecast
     and a simulation project it: the ``autonomous_start`` rules, with
@@ -404,8 +408,9 @@ def heater_start(
     that could not be read, is taken as normal operation, the default
     ``heat_pump``, as every reader of the mode does. The third value
     says whether the hold moved or dropped the start, which is when a
-    projection carries ``LOWER_TRIGGER_HELD``. One function, so the two
-    cannot drift apart."""
+    projection carries ``LOWER_TRIGGER_HELD``. ``past_end`` is
+    ``autonomous_start``'s. One function, so the two cannot drift
+    apart."""
     drops = list(impulses or ())
     unheld = autonomous_start(
         trajectory,
@@ -413,6 +418,7 @@ def heater_start(
         drops,
         windows=windows,
         setpoint_f=setpoint_f,
+        past_end=past_end,
     )
     if mode is not None and mode not in LOWER_HOLD_MODES:
         return unheld[0], unheld[1], False
@@ -425,6 +431,7 @@ def heater_start(
         lower_waits_for_upper_short=True,
         drop_starts=mode == DROP_STARTS_MODE,
         hold_margin_f=hold_margin_f,
+        past_end=past_end,
     )
     return at, trigger, (at, trigger) != unheld
 
