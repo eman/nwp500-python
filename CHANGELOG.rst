@@ -5,6 +5,15 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- **Replaying the tank's history no longer loads scipy.**
+  ``sim.tank_fit`` imports it when ``fit`` is called, not when the module
+  is imported, so ``HomeAssistantTank.layers`` and ``sim.history.replay``
+  run without it. That is about 37 MB less held in memory by a process
+  that replays and does not fit.
+
 Version 9.16.7 (2026-12-18)
 ===========================
 

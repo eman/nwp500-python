@@ -35,7 +35,6 @@ from typing import Any, NamedTuple, cast
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import least_squares
 
 from nwp500.sim.circulation import cooled_share, steady_share
 from nwp500.sim.history import REPLAY, true_runs
@@ -1003,11 +1002,6 @@ def _residuals(found: Sequence[Found]) -> np.ndarray:
     return np.array(out)
 
 
-#: ``least_squares`` takes a map for its finite differences (scipy 1.16).
-#: Without it a Jacobian's trials are walked one by one.
-_HAS_WORKERS = "workers" in inspect.signature(least_squares).parameters
-
-
 def fit(
     params: HeaterParams,
     record: TankRecord | None,
@@ -1026,6 +1020,9 @@ def fit(
     ``map_(function, a, b)`` maps over batches of the events
     (``_walked``). Its RMSE is the root mean square, over the events and the
     two probes, of each probe's RMSE over the event, °F."""
+    # Only the fit uses scipy: a replay runs without loading it.
+    from scipy.optimize import least_squares
+
     if not coasts:
         raise ValueError("no events to fit on")
     lo = np.array([t[2] for t in terms])
@@ -1068,7 +1065,10 @@ def fit(
         return [_residuals(found) for found in trials(xs)]
 
     before = _event_rmse(trial(x0))
-    batching: dict[str, Any] = {"workers": together} if _HAS_WORKERS else {}
+    # ``least_squares`` takes a map for its finite differences from scipy
+    # 1.16 on. Before it a Jacobian's trials are walked one by one.
+    has_workers = "workers" in inspect.signature(least_squares).parameters
+    batching: dict[str, Any] = {"workers": together} if has_workers else {}
     done = least_squares(
         residuals,
         x0,
