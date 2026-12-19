@@ -1,6 +1,10 @@
 """The tank's layers a recorded history leaves (``sim.history``)."""
 
+import json
 import math
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -235,3 +239,37 @@ class TestFromTheChanges:
             rows, heard, P, at=at, flow=[(T0, 0.0)], flow_outages=out
         )
         assert got is None
+
+
+def test_a_replay_does_not_load_scipy() -> None:
+    """Only a fit uses scipy, and a process that replays keeps what it
+    loads."""
+    script = (
+        "import json, sys\n"
+        "from datetime import UTC, datetime, timedelta\n"
+        "import nwp500.sim_home_assistant\n"
+        "from nwp500.sim import default_params, history as hist\n"
+        "t0 = datetime(2026, 10, 1, 6, 0, tzinfo=UTC)\n"
+        "steps = [\n"
+        "    hist.Step(\n"
+        "        seconds=60.0, upper_f=128.0, lower_f=126.0, flow_gpm=0.0,\n"
+        "        compressor_on=False, element_on=False, ambient_f=62.0,\n"
+        "        inlet_f=60.0, flow_volume='delivered',\n"
+        "        at=t0 + timedelta(minutes=k),\n"
+        "    )\n"
+        "    for k in range(120)\n"
+        "]\n"
+        "assert hist.replay(steps, default_params()) is not None\n"
+        "print(json.dumps(sorted(sys.modules)))\n"
+    )
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    out = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    loaded = json.loads(out.stdout)
+    assert "nwp500.sim.tank_fit" in loaded
+    assert not [m for m in loaded if m.split(".")[0] == "scipy"]

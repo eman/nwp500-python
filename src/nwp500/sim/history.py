@@ -153,7 +153,7 @@ def record(steps: Sequence[Step], params: HeaterParams) -> TankRecord:
     it). The draws are each step's delivered gallons (``drawn_gal``),
     summed by minute at the minute's first step. Each step says when it
     starts (``Step.at``); a ValueError without any."""
-    # The fit loads scipy, which the simulator's core does not.
+    # Imported here because ``tank_fit`` imports this module.
     from nwp500.sim.tank_fit import TankRecord
 
     if not steps:
