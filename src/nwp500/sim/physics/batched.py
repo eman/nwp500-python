@@ -326,18 +326,20 @@ class Schedule:
         return st.stir(lay, state) if step.stirs else state
 
 
+def _rises(lay: st.Layout, zone: st.Zone) -> bool:
+    """Whether the ``zone`` element's heat goes up as a plume
+    (``stratified.rise``), not into its layer."""
+    return zone == "upper" and lay.upper_plume_excess_f > 0.0
+
+
 def _through(
     lay: st.Layout, state: st.TankState, step: st.Planned
 ) -> st.TankState:
-    """``state`` after ``step``'s elements' heat and its flows."""
-    plumes: list[tuple[st.Zone, float]] = []
+    """``state`` after ``step``'s plumes and its flows."""
     for zone, q in step.elements:
-        if zone == "upper" and lay.upper_plume_excess_f > 0.0:
-            plumes.append((zone, q))
-        else:
-            state = st.add_heat(lay, state, st.element_heat(lay, zone, q))
-    for zone, q in plumes:
-        state = st.rise(lay, state, zone, q, st.plume_gal(lay, state, zone, q))
+        if _rises(lay, zone):
+            gal = st.plume_gal(lay, state, zone, q)
+            state = st.rise(lay, state, zone, q, gal)
     for f, gal in step.flows:
         state = st.flow(lay, state, gal, f.inflow_at(state.layers_f[-1])).state
     return state
@@ -425,13 +427,25 @@ def errors(
                 for r in range(j, n_rows, n_events):
                     state = st.TankState(tuple(t[r].tolist()))
                     t[r] = e.enter(row_lay[r], state, step).layers_f
+        # The heat into the layers goes in at once, then mixes: the
+        # condenser's and that of the elements with no plume.
+        btu = np.zeros_like(t)
         on = live[heat_h[event[live], k] != 0.0]
         if len(on):
             at = event[on]
             w = weights[on]
             water_f = np.clip((w * t[on]).sum(axis=1), water_lo, water_hi)
             q = heat_btu_h(c, map_air[at, k], water_f) * heat_h[at, k]
-            t[on], _ = add_heat(tanks.take(on), t[on], q[:, None] * w)
+            btu[on] = q[:, None] * w
+        for j, e in enumerate(events):
+            if (step := e.after.get(k)) is not None:
+                for zone, heated in step.elements:
+                    for r in range(j, n_rows, n_events):
+                        if not _rises(row_lay[r], zone):
+                            btu[r] += st.element_heat(row_lay[r], zone, heated)
+        on = np.flatnonzero(btu.any(axis=1))
+        if len(on):
+            t[on], _ = add_heat(tanks.take(on), t[on], btu[on])
         for j, e in enumerate(events):
             if (step := e.after.get(k)) is not None:
                 for r in range(j, n_rows, n_events):

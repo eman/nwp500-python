@@ -58,8 +58,9 @@ def _record() -> tf.TankRecord:
         lower_f=lower,
         air_f=58.0 + 12.0 * np.cos(m / 200.0),
         compressor=((610, 745), (751, 800), (1500, 1653)),
-        element=((900, 931), (1700, 1722)),
-        lower_element=((912, 931),),
+        # The first run overlaps the compressor's.
+        element=((640, 671), (900, 931), (1700, 1722)),
+        lower_element=((655, 671), (912, 931)),
         circulating=((300, 317), (1005, 1010), (1600, 1633)),
         draws=(
             (_at(6.21), 11.0),
@@ -137,6 +138,14 @@ def test_the_trials_errors_are_the_scalar_walks(
             z for e in events for s in e.after.values() for z, _ in s.elements
         }
         assert zones == {"upper", "lower"}
+        both = {
+            z
+            for e in events
+            for k, s in e.after.items()
+            if e.heat_h[k]
+            for z, _ in s.elements
+        }
+        assert both == {"upper", "lower"}
     want = [[tf.errors(p, record, c) for c in coasts] for p in trials]
     assert _worst(batched.errors(trials, events), want) < 1e-9
 
@@ -170,6 +179,14 @@ def test_a_pool_gives_what_one_batch_does(
     with ThreadPoolExecutor(3) as pool:
         got = tf._walked(pool.map, TRIALS, sent)
     assert _worst(got, batched.errors(TRIALS, events)) < 1e-11
+
+
+def test_a_fit_starts_from_inside_its_bounds() -> None:
+    """A start outside a term's bounds is moved onto them before
+    anything reads it."""
+    start = replace(PARAMS, loss=replace(PARAMS.loss, ua_side_btu_hr_f=-1.0))
+    got = tf.fit(start, None, _coasts()[:1], max_evaluations=1)
+    assert got.terms["ua_side_btu_hr_f"] >= 0.0
 
 
 def test_a_fit_takes_only_the_tanks_terms() -> None:

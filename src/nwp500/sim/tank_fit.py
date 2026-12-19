@@ -1046,7 +1046,9 @@ def fit(
     x0 = np.clip(np.array(term_values(params, terms)), lo, hi)
     if not {t[0] for t in terms} <= {"tank", "loss"}:
         raise ValueError("a fit's terms are the tank's and its losses'")
-    events = [schedule(params, record, c) for c in coasts]
+    # A start outside the bounds may be no tank at all: the first trial is.
+    inside = with_terms(params, x0.tolist(), terms)
+    events = [schedule(inside, record, c) for c in coasts]
 
     def trials(xs: Iterable[np.ndarray]) -> list[list[Found]]:
         ps = [with_terms(params, x.tolist(), terms) for x in xs]
@@ -1066,6 +1068,7 @@ def fit(
         return [_residuals(found) for found in trials(xs)]
 
     before = _event_rmse(trial(x0))
+    batching: dict[str, Any] = {"workers": together} if _HAS_WORKERS else {}
     done = least_squares(
         residuals,
         x0,
@@ -1073,7 +1076,7 @@ def fit(
         x_scale=scale,
         diff_step=2e-2,
         max_nfev=max_evaluations,
-        **({"workers": together} if _HAS_WORKERS else {}),
+        **batching,
     )
     x = done.x
     names = tuple(t[1] for t in terms)
