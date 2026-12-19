@@ -1072,7 +1072,7 @@ def observe(lay: Layout, state: TankState) -> tuple[float, float]:
     return seen
 
 
-def _shape(lay: Layout) -> tuple[float, ...]:
+def lean(lay: Layout) -> tuple[float, ...]:
     """The profile ``estimate`` builds from, as a share of the way from
     what the lower probe feels to what the upper does: flat below the
     lower probe's height and above the lean's top (``_point_shape``),
@@ -1188,7 +1188,7 @@ def estimate(
     Where its cool water reaches the lower probe's weights the rest is
     moved for it, so it may not be mixed: that is the caller's."""
     felt = lower_f - lay.lower_probe_offset_f
-    level = TankState(tuple(felt + (upper_f - felt) * s for s in _shape(lay)))
+    level = TankState(tuple(felt + (upper_f - felt) * s for s in lean(lay)))
     if cold_f is None or felt <= cold_f:
         return level
     gap = (upper_f - felt) / (upper_f - cold_f) if upper_f > felt else 0.0
@@ -1220,7 +1220,7 @@ def assimilate(
     return TankState(
         tuple(
             t + dl + (du - dl) * s
-            for t, s in zip(layers, _shape(lay), strict=True)
+            for t, s in zip(layers, lean(lay), strict=True)
         )
     )
 
@@ -1292,6 +1292,13 @@ class Flowing:
     inflow_f: float | None
     rest_f: float = 0.0
     pipe_ua_btu_hr_f: float = 0.0
+
+    def inflow_at(self, top_f: float) -> float:
+        """What comes in with the top layer at ``top_f``, °F."""
+        if self.inflow_f is not None:
+            return self.inflow_f
+        share = steady_share(self.pipe_ua_btu_hr_f, self.gpm, top_f)
+        return self.rest_f + share * (top_f - self.rest_f)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1491,6 +1498,20 @@ class _Walk:
                 return True
         return any(on(f.start, f.end) for f in self.flows_over(t, t))
 
+    def next_end(
+        self,
+        t: datetime,
+        end: datetime,
+        instants: Sequence[datetime],
+        idle_step: timedelta,
+        active_step: timedelta,
+    ) -> datetime:
+        """Where the step from ``t`` ends: on the clock's grid, at the
+        next of ``instants`` or at ``end``, the first."""
+        step = active_step if self.active(t) else idle_step
+        k = bisect_right(instants, t)
+        return min([_grid_after(t, step), end, *instants[k : k + 1]])
+
     def drawn(self, t: datetime, state: TankState) -> tuple[TankState, Books]:
         """The draws at ``t`` taken, in order of size."""
         if self.kept is None:
@@ -1602,15 +1623,7 @@ class _Walk:
         for f in flows:
             gal = f.gpm * 60.0 * _overlap_h(a, b, f.start, f.end)
             if gal > 0.0:
-                top = state.layers_f[-1]
-                inflow = (
-                    f.rest_f
-                    + steady_share(f.pipe_ua_btu_hr_f, f.gpm, top)
-                    * (top - f.rest_f)
-                    if f.inflow_f is None
-                    else f.inflow_f
-                )
-                out = flow(lay, state, gal, inflow)
+                out = flow(lay, state, gal, f.inflow_at(state.layers_f[-1]))
                 state = out.state
                 flowing += out.heat_btu
         state, lost = lose(lay, state, air, hours)
@@ -1693,11 +1706,7 @@ def walk(
     if stop is not None and stop(state):
         return Walked(state, t, True, books, tuple(path))
     while t < end:
-        step = active_step if w.active(t) else idle_step
-        k = bisect_right(instants, t)
-        nxt = min(
-            [_grid_after(t, step), end, *instants[k : k + 1]],
-        )
+        nxt = w.next_end(t, end, instants, idle_step, active_step)
         took: tuple[TankState, Books] | None = None
         if t in w.at:
             # Taken once, for the step and any cut of it below.
@@ -1737,6 +1746,87 @@ def walk(
     return Walked(
         state, t, False, books, tuple(path), tuple(steps), tuple(drops)
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Planned:
+    """One of ``walk``'s steps before any tank is walked through it:
+    its end, its hours, the air it reads, and what acts in it, none of
+    which the tank changes."""
+
+    end: datetime
+    hours: float
+    air_f: float
+    draws: tuple[Delivered, ...]
+    #: The compressor's start stirs the tank as it begins (``stir``).
+    stirs: bool
+    #: The hours the condenser heats, times the run's ``scale``.
+    heat_h: float
+    #: Each element's heat into the water, BTU.
+    elements: tuple[tuple[Zone, float], ...]
+    #: Each flow and its gallons.
+    flows: tuple[tuple[Flowing, float], ...]
+
+
+def plan(
+    lay: Layout,
+    start: datetime,
+    end: datetime,
+    *,
+    air_f: Callable[[datetime], float],
+    heating: Heating = Heating(),
+    flowing: Sequence[Flowing] = (),
+    draws: Sequence[Delivered] = (),
+) -> list[Planned]:
+    """``walk``'s steps from ``start`` to ``end`` with no ``stop``, for
+    a caller that walks many tanks through the same ones
+    (``physics.batched``)."""
+    w = _Walk(
+        lay,
+        air_f,
+        heating,
+        tuple(flowing),
+        tuple(d for d in draws if start <= d.at < end),
+        NO_VALVE,
+    )
+    instants = w.instants(start, end)
+    c = heating.compressor
+    credit = 1.0 if heating.credited else 0.0
+    out: list[Planned] = []
+    t = start
+    while t < end:
+        b = w.next_end(t, end, instants, IDLE_STEP, ACTIVE_STEP)
+        elements: list[tuple[Zone, float]] = []
+        for e in heating.elements:
+            off = None if e.off_at is None else e.off_at + e.lag
+            q = credit * e.watts * BTU_PER_WH
+            q *= _overlap_h(t, b, e.on_at + e.lag, off)
+            if q:
+                elements.append((e.zone, q))
+        flows = [
+            (f, f.gpm * 60.0 * _overlap_h(t, b, f.start, f.end))
+            for f in w.flows_over(t, b)
+        ]
+        out.append(
+            Planned(
+                end=b,
+                hours=(b - t).total_seconds() / 3600.0,
+                air_f=air_f(t),
+                draws=w.at.get(t, ()),
+                stirs=c is not None
+                and c.stirs
+                and t == c.heats_at
+                and (c.off_at is None or t < c.off_at)
+                and heating.credited,
+                heat_h=0.0
+                if c is None
+                else credit * c.scale * _overlap_h(t, b, c.heats_at, c.off_at),
+                elements=tuple(elements),
+                flows=tuple(x for x in flows if x[1] > 0.0),
+            )
+        )
+        t = b
+    return out
 
 
 def step_of(

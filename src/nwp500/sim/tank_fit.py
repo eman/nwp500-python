@@ -12,7 +12,8 @@ it (``start_state``).
 ``fit`` then fits the tank's terms (``TERMS``) by robust least squares
 on the probes' errors over the record's quiet coasts and the hours
 after its draws (``Coast``), each event weighted alike. A fit walks
-every event at every trial, so it takes ``map_`` to spread them: the
+every event at every trial, so the trials of a step are walked together
+in arrays (``physics.batched``), and ``map_`` can spread the events: the
 builtin ``map`` by default, an executor's ``map`` to use more cores.
 
 Where a frame says which element heats (``lower_element_on``), the
@@ -23,12 +24,14 @@ the heater runs its elements first.
 Nothing here reads a file, the network or the clock.
 """
 
+import inspect
 import math
+import os
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 import pandas as pd
@@ -37,6 +40,7 @@ from scipy.optimize import least_squares
 from nwp500.sim.circulation import cooled_share, steady_share
 from nwp500.sim.history import REPLAY, true_runs
 from nwp500.sim.params import HeaterParams
+from nwp500.sim.physics import batched
 from nwp500.sim.physics import stratified as st
 from nwp500.sim.physics.heat_pump import start_hold_min
 
@@ -443,23 +447,67 @@ def flows(
     ]
 
 
-def _span(
-    lay: st.Layout,
-    params: HeaterParams,
-    record: TankRecord,
-    state: st.TankState,
-    i: int,
-    j: int,
-    steps: list[Step] | None = None,
-) -> st.TankState:
-    """``state`` walked over minutes ``[i, j)`` of the record: split
-    where a second compressor run starts, so each walk has one. The
-    walks' steps are added to ``steps`` where it is given."""
+class _Leg(NamedTuple):
+    """A stretch one walk covers, and what acts in it."""
+
+    start: datetime
+    end: datetime
+    air_f: Callable[[datetime], float]
+    heating: st.Heating
+    flowing: Sequence[st.Flowing]
+    draws: Sequence[st.Delivered]
+
+    def walk(
+        self, lay: st.Layout, params: HeaterParams, state: st.TankState
+    ) -> st.Walked:
+        d = params.draw
+        return st.walk(
+            lay,
+            state,
+            self.start,
+            self.end,
+            air_f=self.air_f,
+            heating=self.heating,
+            flowing=self.flowing,
+            draws=self.draws,
+            valve=(d.delivery_intercept_f, d.delivery_slope),
+            undiluted_share=d.undiluted_share,
+        )
+
+    def plan(self, lay: st.Layout) -> list[st.Planned]:
+        return st.plan(
+            lay,
+            self.start,
+            self.end,
+            air_f=self.air_f,
+            heating=self.heating,
+            flowing=self.flowing,
+            draws=self.draws,
+        )
+
+
+def _delivered(
+    params: HeaterParams, draws: Iterable[tuple[datetime, float]]
+) -> list[st.Delivered]:
+    d = params.draw
+    return [
+        st.Delivered(at=t, gal=d.delivered_gal(g, t), inflow_f=d.mains_on(t))
+        for t, g in draws
+    ]
+
+
+def _legs(
+    params: HeaterParams, record: TankRecord, i: int, j: int
+) -> list[_Leg]:
+    """Minutes ``[i, j)`` of the record as walks: split where a second
+    compressor run starts, so each has one."""
     runs = _overlapping(record.compressor, i, j)
     if len(runs) > 1:
         cut = record.compressor[runs[1]][0]
-        state = _span(lay, params, record, state, i, cut, steps)
-        return _span(lay, params, record, state, cut, j, steps)
+        return [
+            *_legs(params, record, i, cut),
+            *_legs(params, record, cut, j),
+        ]
     compressor = (
         _compressor(params, record, record.compressor[runs[0]], runs[0])
         if runs
@@ -480,28 +528,37 @@ def _span(
     start, end = record.instant(i), record.instant(j)
     lo = bisect_left(record.draws, (start, -math.inf))
     hi = bisect_left(record.draws, (end, -math.inf))
-    d = params.draw
-    walked = st.walk(
-        lay,
-        state,
-        start,
-        end,
-        air_f=record.air_at,
-        heating=st.Heating(compressor=compressor, elements=elements),
-        flowing=_flows(params, record, i, j),
-        draws=[
-            st.Delivered(
-                at=t, gal=d.delivered_gal(g, t), inflow_f=d.mains_on(t)
-            )
-            for t, g in record.draws[lo:hi]
-        ],
-        valve=(d.delivery_intercept_f, d.delivery_slope),
-        undiluted_share=d.undiluted_share,
-    )
-    if steps is not None:
-        times = [t for t, _ in walked.path]
-        steps.extend(zip(times[:-1], times[1:], walked.steps, strict=True))
-    return walked.state
+    return [
+        _Leg(
+            start,
+            end,
+            record.air_at,
+            st.Heating(compressor=compressor, elements=elements),
+            _flows(params, record, i, j),
+            _delivered(params, record.draws[lo:hi]),
+        )
+    ]
+
+
+def _span(
+    lay: st.Layout,
+    params: HeaterParams,
+    record: TankRecord,
+    state: st.TankState,
+    i: int,
+    j: int,
+    steps: list[Step] | None = None,
+) -> st.TankState:
+    """``state`` walked over minutes ``[i, j)`` of the record
+    (``_legs``). The walks' steps are added to ``steps`` where it is
+    given."""
+    for leg in _legs(params, record, i, j):
+        walked = leg.walk(lay, params, state)
+        if steps is not None:
+            times = [t for t, _ in walked.path]
+            steps.extend(zip(times[:-1], times[1:], walked.steps, strict=True))
+        state = walked.state
+    return state
 
 
 def _known(record: TankRecord, i: int) -> bool:
@@ -510,6 +567,18 @@ def _known(record: TankRecord, i: int) -> bool:
         and math.isfinite(record.lower_f[i])
         and math.isfinite(record.air_f[i])
     )
+
+
+def _first_known(record: TankRecord, first: int, end: int) -> int | None:
+    """Where a replay from minute ``first`` to ``end`` starts: the first
+    reading of both probes and the air on the clock's grid, as every
+    walk is."""
+    step = ASSIMILATE_EVERY // MINUTE
+    i = max(0, first)
+    i += (record.minute(datetime(1970, 1, 1, tzinfo=UTC)) - i) % step
+    while i < end and not _known(record, i):
+        i += step
+    return i if i < end else None
 
 
 def replay(
@@ -549,13 +618,10 @@ def _replayed(
     steps added to ``steps`` where it is given; None with no reading of
     both probes and the air before ``end``."""
     step = ASSIMILATE_EVERY // MINUTE
-    i = max(0, first)
-    # On the clock's grid, as every walk is.
-    i += (record.minute(datetime(1970, 1, 1, tzinfo=UTC)) - i) % step
-    while i < end and not _known(record, i):
-        i += step
-    if i >= end:
+    at = _first_known(record, first, end)
+    if at is None:
         return None
+    i = at
     state = st.mix(
         st.estimate(lay, float(record.upper_f[i]), float(record.lower_f[i]))
     )
@@ -699,27 +765,15 @@ def _along(path: Sequence[tuple[datetime, float]], t: datetime) -> float:
     return a + (b - a) * ((t - t0) / (t1 - t0))
 
 
-def errors(
-    params: HeaterParams, record: TankRecord | None, coast: Coast
-) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """Each probe's error over ``coast``, predicted less observed at
-    each observation: the tank ``params`` describe started from
-    ``start_state`` and walked through the coast's air and draws."""
-    lay = st.layout(params)
-    state = start_state(
-        lay, params, record, coast.start, coast.upper_f, coast.lower_f
-    )
-    d = params.draw
-    end = max(coast.end, coast.observed[-1][0] + timedelta(seconds=1))
+def _coast_leg(params: HeaterParams, coast: Coast) -> _Leg:
+    """``coast`` as a walk."""
     run = coast.compressor
     fan = params.compressor.fan_high_below_air_f
-    walked = st.walk(
-        lay,
-        state,
+    return _Leg(
         coast.start,
-        end,
-        air_f=_held(coast.air),
-        heating=st.Heating(
+        max(coast.end, coast.observed[-1][0] + timedelta(seconds=1)),
+        _held(coast.air),
+        st.Heating(
             compressor=None
             if run is None
             else st.Compressor(
@@ -734,22 +788,79 @@ def errors(
                 fan_held=True,
             )
         ),
-        flowing=coast.flowing,
-        draws=[
-            st.Delivered(
-                at=t, gal=d.delivered_gal(g, t), inflow_f=d.mains_on(t)
-            )
-            for t, g in coast.draws
-        ],
-        valve=(d.delivery_intercept_f, d.delivery_slope),
-        undiluted_share=d.undiluted_share,
+        coast.flowing,
+        _delivered(params, coast.draws),
     )
+
+
+#: Each probe's errors over an event: the upper's, the lower's.
+type Found = tuple[tuple[float, ...], tuple[float, ...]]
+
+
+def errors(
+    params: HeaterParams, record: TankRecord | None, coast: Coast
+) -> Found:
+    """Each probe's error over ``coast``, predicted less observed at
+    each observation: the tank ``params`` describe started from
+    ``start_state`` and walked through the coast's air and draws."""
+    lay = st.layout(params)
+    state = start_state(
+        lay, params, record, coast.start, coast.upper_f, coast.lower_f
+    )
+    walked = _coast_leg(params, coast).walk(lay, params, state)
     read = [(t, st.observe(lay, s)) for t, s in walked.path]
     upper = [(t, u) for t, (u, _) in read]
     lower = [(t, lo) for t, (_, lo) in read]
     return (
         tuple(_along(upper, t) - u for t, u, _ in coast.observed),
         tuple(_along(lower, t) - lo for t, _, lo in coast.observed),
+    )
+
+
+def schedule(
+    params: HeaterParams, record: TankRecord | None, coast: Coast
+) -> batched.Schedule:
+    """What ``errors`` walks a tank through for ``coast``, its replay
+    first: the steps, the probes' corrections between them and where
+    the coast's observations fall. It is the same for every
+    ``params.tank`` and ``params.loss``, so a fit of those makes it
+    once for all its trials (``batched.errors``)."""
+    lay = st.layout(params)
+    steps: list[st.Planned] = []
+    fixes: dict[int, tuple[tuple[float, float], ...]] = {}
+    here = (coast.upper_f, coast.lower_f)
+    end = 0 if record is None else record.minute(coast.start)
+    at = (
+        _first_known(record, record.minute(coast.start - REPLAY), end)
+        if record is not None and 0 < end <= len(record)
+        else None
+    )
+    if record is None or at is None:
+        begin = (*here, params.draw.mains_on(coast.start.date()))
+    else:
+        begin = (float(record.upper_f[at]), float(record.lower_f[at]), None)
+        while at < end:
+            j = min(end, at + ASSIMILATE_EVERY // MINUTE)
+            for leg in _legs(params, record, at, j):
+                steps += leg.plan(lay)
+            if j < len(record) and _known(record, j):
+                fixes[len(steps)] = (
+                    (float(record.upper_f[j]), float(record.lower_f[j])),
+                )
+            at = j
+        fixes[len(steps)] = (*fixes.get(len(steps), ()), here)
+    first = len(steps)
+    steps += _coast_leg(params, coast).plan(lay)
+    d = params.draw
+    return batched.Schedule.of(
+        begin=begin,
+        steps=steps,
+        fixes=fixes,
+        first=first,
+        start=coast.start,
+        observed=coast.observed,
+        valve=(d.delivery_intercept_f, d.delivery_slope),
+        undiluted_share=d.undiluted_share,
     )
 
 
@@ -843,8 +954,34 @@ def event_rmse(
     °F; None with no events."""
     if not coasts:
         return None
-    parts = [None if record is None else record.before(c.start) for c in coasts]
-    return _event_rmse(map_(errors, [params] * len(coasts), parts, coasts))
+    events = [schedule(params, record, c) for c in coasts]
+    return _event_rmse(_walked(map_, [params], events)[0])
+
+
+#: The fewest rows (a trial's event each) worth a worker of their own.
+_WORKER_ROWS = 40
+
+
+def _walked(
+    map_: Callable[..., Iterable[Any]],
+    trials: Sequence[HeaterParams],
+    events: Sequence[batched.Schedule],
+) -> list[list[Found]]:
+    """``batched.errors``: in one batch with the builtin ``map``; with
+    another (a pool's), the events split among as many as the machine has
+    processors, each of ``_WORKER_ROWS`` or more."""
+    n = len(events)
+    k = len(trials) * n // _WORKER_ROWS
+    k = 1 if map_ is map else max(1, min(k, n, os.process_cpu_count() or 1))
+    if k == 1:
+        return batched.errors(trials, events)
+    # Every k-th event, so each worker has long and short ones alike.
+    parts = list(
+        map_(batched.errors, [trials] * k, [events[i::k] for i in range(k)])
+    )
+    return [
+        [parts[e % k][t][e // k] for e in range(n)] for t in range(len(trials))
+    ]
 
 
 def _robust(error: float) -> float:
@@ -854,6 +991,21 @@ def _robust(error: float) -> float:
     return math.copysign(
         math.sqrt(2.0 * (math.sqrt(1.0 + error * error) - 1.0)), error
     )
+
+
+def _residuals(found: Sequence[Found]) -> np.ndarray:
+    """A trial's errors as ``fit``'s residuals: robust (``_robust``),
+    each event weighing alike."""
+    out: list[float] = []
+    for du, dl in found:
+        w = 1.0 / math.sqrt(len(du))
+        out.extend(w * _robust(e) for e in (*du, *dl))
+    return np.array(out)
+
+
+#: ``least_squares`` takes a map for its finite differences (scipy 1.16).
+#: Without it a Jacobian's trials are walked one by one.
+_HAS_WORKERS = "workers" in inspect.signature(least_squares).parameters
 
 
 def fit(
@@ -870,8 +1022,9 @@ def fit(
     (soft-L1, 1 °F) least squares of each probe's error at each
     observation, each event weighing alike however long it was
     observed, the events started from the ``record``'s replay
-    (``start_state``). ``map_(function, a, b, c)`` maps over the
-    events. Its RMSE is the root mean square, over the events and the
+    (``start_state``). ``terms`` are the tank's and its losses' alone.
+    ``map_(function, a, b)`` maps over batches of the events
+    (``_walked``). Its RMSE is the root mean square, over the events and the
     two probes, of each probe's RMSE over the event, °F."""
     if not coasts:
         raise ValueError("no events to fit on")
@@ -891,19 +1044,26 @@ def fit(
                 )
     scale = np.array([t[4] for t in terms])
     x0 = np.clip(np.array(term_values(params, terms)), lo, hi)
-    n = len(coasts)
-    parts = [None if record is None else record.before(c.start) for c in coasts]
+    if not {t[0] for t in terms} <= {"tank", "loss"}:
+        raise ValueError("a fit's terms are the tank's and its losses'")
+    events = [schedule(params, record, c) for c in coasts]
 
-    def trial(x: np.ndarray) -> list[tuple[tuple[float, ...], ...]]:
-        p = with_terms(params, x.tolist(), terms)
-        return list(map_(errors, [p] * n, parts, coasts))
+    def trials(xs: Iterable[np.ndarray]) -> list[list[Found]]:
+        ps = [with_terms(params, x.tolist(), terms) for x in xs]
+        return _walked(map_, ps, events)
+
+    def trial(x: np.ndarray) -> list[Found]:
+        return trials([x])[0]
 
     def residuals(x: np.ndarray) -> np.ndarray:
-        out: list[float] = []
-        for du, dl in trial(x):
-            w = 1.0 / math.sqrt(len(du))
-            out.extend(w * _robust(e) for e in (*du, *dl))
-        return np.array(out)
+        return _residuals(trial(x))
+
+    def together(
+        _fun: Callable[[np.ndarray], np.ndarray], xs: Iterable[np.ndarray]
+    ) -> list[np.ndarray]:
+        """``map(residuals, xs)``, the trials of a Jacobian walked as
+        one batch."""
+        return [_residuals(found) for found in trials(xs)]
 
     before = _event_rmse(trial(x0))
     done = least_squares(
@@ -913,6 +1073,7 @@ def fit(
         x_scale=scale,
         diff_step=2e-2,
         max_nfev=max_evaluations,
+        **({"workers": together} if _HAS_WORKERS else {}),
     )
     x = done.x
     names = tuple(t[1] for t in terms)

@@ -49,6 +49,12 @@ _T = (
 _START_SPAN_F = (20.0, 220.0)
 
 
+#: The coefficients as ``physics.batched`` reads them, for arrays.
+BTU_PER_GAL_COEFFS = _C
+HEAT_COEFFS = _H
+TEMP_START_COEFFS = _T
+TEMP_START_SPAN_F = _START_SPAN_F
+
 # The coefficients by name: the functions below run for every layer of
 # every step, and read a name faster than they unpack a tuple.
 _C0, _C1, _C2, _C3, _C4 = _C
@@ -69,6 +75,8 @@ def _raw_heat_f(temp_f: float) -> float:
 
 
 _OFFSET_F = _REF_F - _raw_heat_f(_REF_F)
+#: ``heat_f``'s constant, so it reads ``_REF_F`` there.
+HEAT_OFFSET_F = _OFFSET_F
 
 
 def heat_f(temp_f: float) -> float:
