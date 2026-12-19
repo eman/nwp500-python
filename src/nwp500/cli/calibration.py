@@ -109,8 +109,8 @@ _OPTION_NOTES = {
     "tank is not fitted",
 }
 
-#: The events each of the tank fit's workers takes at a time.
-_CHUNK = 8
+#: The fit's own batches of events, one to a worker.
+_CHUNK = 1
 
 
 def calibrate(

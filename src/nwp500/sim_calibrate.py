@@ -998,8 +998,8 @@ def calibrate(
     quiet test exact. Its air is used only over the span it covers.
     ``draws`` are a meter's, ``(onset, delivered gallons)``: the tank's
     replay takes them, and its terms are fitted on the hours after them
-    too. ``map_(function, a, b, c)`` maps the tank's fit over its
-    events: a process pool's ``map`` spreads it (a fit on months of
+    too. ``map_(function, a, b)`` maps the tank's fit over batches of
+    its events: a process pool's ``map`` spreads it (a fit on months of
     history takes minutes on one). ``tank_weeks``: the tank's events
     only from that many weeks before the history's end (``TANK_WEEKS``),
     the history before them their replay's lead-in, or all of them with

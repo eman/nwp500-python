@@ -5,6 +5,20 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- **The tank's calibration takes about a third of the time.** The fit
+  walks every event again for each trial of its terms. It now lays out
+  each event's steps once and walks the trials through them together in
+  arrays (``sim.physics.batched``), to within 1e-9 degF of the scalar
+  walk. A fit on 20 events went from 59 s to 19 s in one process, and
+  one on 60 events from 95 s to 32 s in a process pool. With scipy
+  before 1.16 the trials are walked one by one and the gain is smaller.
+  ``tank_fit.fit`` and ``event_rmse`` now call ``map_`` with batches of
+  events, and ``fit`` refuses terms outside ``tank`` and ``loss``.
+  Simulations and forecasts are walked as before.
+
 Version 9.16.6 (2026-12-18)
 ===========================
 
