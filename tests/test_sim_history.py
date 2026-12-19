@@ -259,8 +259,8 @@ def test_a_replay_does_not_load_scipy() -> None:
         "    )\n"
         "    for k in range(120)\n"
         "]\n"
-        "assert hist.replay(steps, default_params()) is not None\n"
-        "print(json.dumps(sorted(sys.modules)))\n"
+        "got = hist.replay(steps, default_params())\n"
+        "print(json.dumps([got is not None, sorted(sys.modules)]))\n"
     )
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     out = subprocess.run(  # noqa: S603
@@ -270,6 +270,7 @@ def test_a_replay_does_not_load_scipy() -> None:
         check=True,
         env=env,
     )
-    loaded = json.loads(out.stdout)
+    replayed, loaded = json.loads(out.stdout)
+    assert replayed
     assert "nwp500.sim.tank_fit" in loaded
     assert not [m for m in loaded if m.split(".")[0] == "scipy"]
