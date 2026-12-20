@@ -35,6 +35,7 @@ This module needs the ``sim`` extra.
 """
 
 import math
+import statistics
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -401,9 +402,11 @@ def _judge(
     refit_exists: bool = True,
     needed: int = 0,
     n_all: int = 0,
+    within_noise: bool = False,
 ) -> Judged:
     """Which of base and refit ``group`` keeps: the refit only when it
-    scores better on the ``n_held`` latest ``what`` held out of it. No
+    scores better on the ``n_held`` latest ``what`` held out of it, and
+    by more than their noise where ``within_noise`` says it did not. No
     refit (fewer than ``needed`` ``what`` to make one) keeps the base.
     ``n_all``: every ``what`` there was, which says why none was held
     out when there were enough (they were one compressor run's)."""
@@ -439,7 +442,27 @@ def _judge(
             n_held,
             f"kept the base: it scores {scores} on the {n_held} latest {what}",
         )
+    if within_noise:
+        return Judged(
+            group,
+            "base",
+            base,
+            refit,
+            n_held,
+            f"kept the base: the refit scores {refit:.3g} against its "
+            f"{base:.3g} on the {n_held} latest {what}, within their noise",
+        )
     return Judged(group, "refit", base, refit, n_held, "")
+
+
+def _within_noise(base: Sequence[float], refit: Sequence[float]) -> bool:
+    """Whether the refit's gain on the held-out items, each item's square
+    error ``base`` against ``refit``, is no more than one standard
+    error of their paired difference."""
+    d = [b - r for b, r in zip(base, refit, strict=True)]
+    if len(d) < 2:
+        return False
+    return statistics.fmean(d) <= statistics.stdev(d) / math.sqrt(len(d))
 
 
 #: A meter's draw: its onset, and the gallons it delivered.
@@ -576,7 +599,8 @@ def _keep_better_tank(
 ]:
     """The tank's terms refitted on all but the latest of its events
     (its quiet windows, draws and recoveries together, ``_split``), and
-    kept only where they score better on those (``score``'s ``tank``).
+    kept only where they score better on those (``score``'s ``tank``),
+    by more than one standard error of the per-event gain.
     With too few events to hold any out, the base is kept without a
     fit. With the tank unfitted in ``base``, the refit is taken
     unjudged, on every event. Returns the parameters, the fit (its
@@ -627,12 +651,19 @@ def _keep_better_tank(
         params = fit.params
         unfitted.discard("tank")
     else:
+        # Paired by event: a refit that wins by less than the held-out
+        # events' own spread keeps the base. Without draws, the tank's
+        # loss terms take the draws' cooling and wander to their bounds
+        # on such gains; with them, this keeps what a plain win does.
+        b = tf.event_squares(base, found.record, held, map_=map_)
+        r = tf.event_squares(fit.params, found.record, held, map_=map_)
         j = _judge(
             "tank",
             what,
             len(held),
-            tf.event_rmse(base, found.record, held, map_=map_),
-            tf.event_rmse(fit.params, found.record, held, map_=map_),
+            math.sqrt(statistics.fmean(b)),
+            math.sqrt(statistics.fmean(r)),
+            within_noise=_within_noise(b, r),
         )
         judged.append(j)
         if j.kept == "refit":
@@ -1014,7 +1045,8 @@ def calibrate(
     ``keep_better``: refine ``params`` without making it worse. Each
     group of terms (``GROUPS``) holds out its latest evidence (the last
     fifth, once it has 10 items) from its refit, and the refit replaces
-    ``params``' values only where it scores better there (``score``).
+    ``params``' values only where it scores better there (``score``);
+    the tank's, by more than one standard error of its per-event gain.
     With fewer items, the group keeps ``params``' values. A group
     ``params`` lists as unfitted takes its refit as without it. Each
     judgement is in ``judged``, and in the report's reasons. Use it over

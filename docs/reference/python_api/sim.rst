@@ -327,8 +327,8 @@ The pieces the entry points are built from.
 .. automodule:: nwp500.sim.tank_fit
    :members: TankRecord, tank_record, replay, start_state, condenser_water,
       Coast, errors,
-      rmse, event_rmse, fit, TankFit, TERMS, CONDENSER_TERMS, term_values,
-      with_terms, ASSIMILATE_EVERY, MINUTE
+      rmse, event_rmse, event_squares, fit, TankFit, TERMS,
+      CONDENSER_TERMS, term_values, with_terms, ASSIMILATE_EVERY, MINUTE
 
 .. automodule:: nwp500.sim.physics.element
    :members: entry_deficit_f, entry_bracket_f, upper_off_deficit_f,

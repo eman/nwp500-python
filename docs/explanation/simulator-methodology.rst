@@ -854,7 +854,10 @@ heat's map, the power's map and the run-on are each
 refitted on their earlier four fifths (the tank's quiet windows, draws
 and recoveries together), and a refit
 replaces the base's value only where it scores better on the latest
-fifth; with fewer than 10 items the base is kept, and the tank's refit
+fifth. The tank's refit must win by more than one standard error of
+its paired, per-event gain there: a tank refitted without its draws
+reads their cooling as loss, and gains of a percent or so can walk a
+loss term to its bound; with fewer than 10 items the base is kept, and the tank's refit
 still needs 10 windows and draws among the four fifths it is fitted on.
 A group the base lists as unfitted takes its refit without that
 comparison, fitted on all its data.

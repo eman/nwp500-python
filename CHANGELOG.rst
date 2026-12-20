@@ -5,6 +5,18 @@ Changelog
 Unreleased
 ==========
 
+Changed
+-------
+
+- ``sim_calibrate.calibrate(keep_better=True)`` now keeps a tank refit
+  only when it beats the base on the held-out events by more than one
+  standard error of the per-event gain. Before, any gain counted. Without
+  draws, gains of under 1% walked the bottom's loss to its bound, and a
+  weekly roll-forward over half a year scored better next-week errors
+  with the new rule (3.23 °F against 3.42 °F). With draws the two rules
+  score the same (1.94 °F). ``sim.tank_fit.event_squares`` gives the
+  per-event errors.
+
 Version 9.16.8 (2026-12-19)
 ===========================
 
