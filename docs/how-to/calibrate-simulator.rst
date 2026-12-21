@@ -538,8 +538,10 @@ Each group of terms holds out its latest evidence from its refit:
 
 Once a group has 10 items, the latest fifth (at least 2) is held out.
 The refit replaces the existing values only where it scores better on
-them, by the error its own fit minimizes. With fewer items the existing
-values stay. The terms in a group are kept or replaced together, and the
+them, by the error its own fit minimizes. The tank's refit must also
+win by more than the noise in its held-out events: their errors are
+paired event by event, and the mean gain must exceed one standard
+error of those differences. With fewer items the existing values stay. The terms in a group are kept or replaced together, and the
 report's reasons say which, with both scores.
 ``sim_calibrate.score(done, params)`` gives those errors for any
 parameters.

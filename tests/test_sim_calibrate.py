@@ -1121,12 +1121,16 @@ class TestKeepBetter:
         def tank_events(*_: Any) -> sc._TankEvents:
             return found
 
-        def event_rmse(p: sim.HeaterParams, *_: Any, **__: Any) -> float:
-            return p.loss.ua_side_btu_hr_f
+        def event_squares(
+            p: sim.HeaterParams, _: Any, coasts: Any, **__: Any
+        ) -> list[float]:
+            # The refit wins on every event by more than their spread.
+            ua = p.loss.ua_side_btu_hr_f
+            return [ua + i for i in range(len(coasts))]
 
         monkeypatch.setattr(sc, "_tank_events", tank_events)
         monkeypatch.setattr(sc, "_fit_tank", fit)
-        monkeypatch.setattr(tf, "event_rmse", event_rmse)
+        monkeypatch.setattr(tf, "event_squares", event_squares)
         judged: list[sc.Judged] = []
         params, tank, held, _ = sc._keep_better_tank(
             _ready(recovery_days(1)), _fitted(12.0), (), set(), judged, map
@@ -1164,6 +1168,26 @@ class TestKeepBetter:
 
 
 class TestTheJudgement:
+    def test_a_gain_within_the_noise_keeps_the_base(self) -> None:
+        j = sc._judge("tank", "events", 4, 1.04, 1.03, within_noise=True)
+        assert (j.kept, j.base_error, j.refit_error) == ("base", 1.04, 1.03)
+        assert j.why == (
+            "kept the base: the refit scores 1.03 against its 1.04 on the "
+            "4 latest events, within their noise"
+        )
+
+    def test_the_noise_is_one_standard_error_of_the_paired_gain(
+        self,
+    ) -> None:
+        # Gains 1, 1, 1: no spread, so any mean gain clears it.
+        assert not sc._within_noise([2.0, 3.0, 4.0], [1.0, 2.0, 3.0])
+        # Gains 3, -1, -1: a mean of 1/3 under its standard error of 4/3.
+        assert sc._within_noise([4.0, 1.0, 1.0], [1.0, 2.0, 2.0])
+        # Gains 2, 1, 0: a mean of 1 over its standard error, 1/sqrt(3).
+        assert not sc._within_noise([3.0, 2.0, 1.0], [1.0, 1.0, 1.0])
+        # One event has no spread to judge by: a plain win stands.
+        assert not sc._within_noise([2.0], [1.0])
+
     def test_the_refit_wins_only_by_scoring_better(self) -> None:
         win = sc._judge("heat_map", "recovery climbs", 3, 9.0, 4.0)
         assert (win.kept, win.why) == ("refit", "")

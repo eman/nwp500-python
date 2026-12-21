@@ -575,6 +575,18 @@ class TestTheFit:
         assert got.rmse_before < 0.2
         assert got.rmse_after <= got.rmse_before + 1e-9
 
+    def test_the_event_squares_make_the_event_rmse(
+        self, history, record
+    ) -> None:
+        _, _, path = history
+        coasts = _coasts(path)
+        low = replace(TRUE, loss=replace(TRUE.loss, ua_side_btu_hr_f=0.5))
+        squares = tf.event_squares(low, record, coasts)
+        assert len(squares) == len(coasts)
+        assert math.sqrt(sum(squares) / len(squares)) == pytest.approx(
+            tf.event_rmse(low, record, coasts)
+        )
+
     def test_it_needs_events(self, record) -> None:
         with pytest.raises(ValueError):
             tf.fit(TRUE, record, [])

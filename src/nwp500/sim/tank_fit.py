@@ -929,14 +929,20 @@ class TankFit:
     evaluations: int
 
 
-def _event_rmse(found: Iterable[Sequence[Sequence[float]]]) -> float:
-    """The root mean square, over the events and the two probes, of each
-    probe's RMSE over its event, °F."""
-    squares = [
+def _squares(found: Iterable[Sequence[Sequence[float]]]) -> list[float]:
+    """Each event's mean square error over its steps and the two
+    probes, °F²."""
+    return [
         (math.fsum(e * e for e in du) + math.fsum(e * e for e in dl))
         / (2 * len(du))
         for du, dl in found
     ]
+
+
+def _event_rmse(found: Iterable[Sequence[Sequence[float]]]) -> float:
+    """The root mean square, over the events and the two probes, of each
+    probe's RMSE over its event, °F."""
+    squares = _squares(found)
     return math.sqrt(math.fsum(squares) / len(squares))
 
 
@@ -955,6 +961,20 @@ def event_rmse(
         return None
     events = [schedule(params, record, c) for c in coasts]
     return _event_rmse(_walked(map_, [params], events)[0])
+
+
+def event_squares(
+    params: HeaterParams,
+    record: TankRecord | None,
+    coasts: Sequence[Coast],
+    *,
+    map_: Callable[..., Iterable[Any]] = map,
+) -> list[float]:
+    """``params``' mean square error on each of ``coasts``, over its
+    steps and the two probes, °F², in their order: ``event_rmse`` is
+    the root of their mean."""
+    events = [schedule(params, record, c) for c in coasts]
+    return _squares(_walked(map_, [params], events)[0])
 
 
 #: The fewest rows (a trial's event each) worth a worker of their own.
